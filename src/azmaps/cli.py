@@ -50,6 +50,9 @@ def set_cooldown(root, seconds):
     os.replace(tmp,path)
 
 def validate_remote_url(url, provider):
+    if provider == "mapillary":
+        from .mapillary_api import validate_cdn
+        return validate_cdn(url)
     p = urlsplit(url)
     if p.scheme != "https" or p.hostname not in REMOTE_HOSTS.get(provider, set()) or p.username or p.password or p.port not in (None, 443):
         raise ValueError("Remote download host not enabled")
@@ -99,6 +102,13 @@ def stage(row, folder, contact):
         if r.get("license") != "CC-BY-SA-4.0":
             raise ValueError("Unsupported license for enabled Panoramax instances")
         download(r["download_url"], contact, p, provider="panoramax")
+    elif r["provider"] == "mapillary":
+        from .mapillary_api import resolve, image_endpoint
+        if r["download_url"] != image_endpoint(r["id"]):
+            raise ValueError("Expected exact reviewed Mapillary image endpoint")
+        if r["license"] != "CC-BY-SA-4.0" or not r.get("reviewed_sha256"):
+            raise ValueError("Mapillary source license and exact reviewed bytes required")
+        download(resolve(r["id"]), contact, p, provider="mapillary")
     elif r["provider"] == "wikimedia":
         download(r["download_url"], contact, p)
     else:

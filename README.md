@@ -220,3 +220,11 @@ Example configuration entry: {"provider":"panoramax","input":"approved-panoramax
 ## Country-scoped cultural landmark catalog
 
 `uv run python -m azmaps.heritage --output data/heritage.jsonl` queries Wikidata for Azerbaijan's directly classified monuments, museums and archaeological sites with an existing P18 image. It then resolves Commons metadata in groups of 20. It is limited to 5,000 catalog bindings, reports truncation and unresolved references, and writes candidate metadata only. This is not a street/address inventory, exhaustive Commons crawl, or automatic approval. The source is https://www.wikidata.org/wiki/Help:Data_access and https://www.mediawiki.org/wiki/API:Imageinfo . The program retains review gates and does not infer camera coordinates from the subject. Set AZ_MAPS_CONTACT as before.
+
+## Mapillary token and live reviewed media
+
+Copy config/env.example to .env, fill MAPILLARY_TOKEN and AZ_MAPS_CONTACT, then use uv run --env-file .env. The token is sent only in the authorization header of the official Graph API; the media request has no token header. Check a specific authorized image using:
+
+    uv run --env-file .env python -m azmaps.mapillary_api --image-id IMAGE_ID
+
+For a previously reviewed CC-BY-SA-4.0 Mapillary 2048-pixel rendition, a remote manifest record uses its numeric image id and exact https://graph.mapillary.com/IMAGE_ID as download_url, with the exact reviewed rendition hash and normal review fields. A batch config entry uses provider mapillary, format remote and the input manifest file. The collector resolves the temporary thumbnail URL at download time, accepts only HTTPS fbcdn.net subdomains, checks the hash and respects rate-limit stops. Other CDN domains, missing thumbnail fields and changed bytes fail explicitly. No geographic bulk enumeration or automatic approval is implemented. Official docs: https://mapillary.github.io/mapillary-python-sdk/docs/mapillary.config.api/mapillary.config.api.entities/ and https://www.mapillary.com/terms . The live token has not been tested.

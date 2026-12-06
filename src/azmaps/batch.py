@@ -58,7 +58,7 @@ def combine(config, target, boundary_path, *, country_subset=False):
                 if mode not in {"normalized","mapillary","panoramax","kartaview","remote"} or (mode not in {"normalized","remote"} and provider!=mode):
                     raise ValueError("Invalid provider format")
                 if mode=="remote":
-                    if provider not in {"wikimedia","panoramax"}:
+                    if provider not in {"wikimedia","panoramax","mapillary"}:
                         raise ValueError("Remote provider not enabled")
                     source=None
                 else:
@@ -75,9 +75,14 @@ def combine(config, target, boundary_path, *, country_subset=False):
                             if row.get("provider",provider)!=provider or row.get("file") or not row.get("download_url"):
                                 raise ValueError("Expected reviewed remote media for configured provider")
                             record=validate(dict(row,provider=provider),geom)
-                            validate_remote_url(record["download_url"],provider)
-                            if provider=="panoramax" and record["license"]!="CC-BY-SA-4.0":
-                                raise ValueError("Unsupported license for enabled Panoramax instances")
+                            if provider=="mapillary":
+                                from .mapillary_api import image_endpoint
+                                if record["download_url"]!=image_endpoint(record["id"]):
+                                    raise ValueError("Expected exact reviewed Mapillary image endpoint")
+                            else:
+                                validate_remote_url(record["download_url"],provider)
+                            if provider in {"panoramax","mapillary"} and record["license"]!="CC-BY-SA-4.0":
+                                raise ValueError("Unsupported license for enabled provider")
                         elif mode=="normalized":
                             record=prepare(row,provider,source,geom)
                         else:
