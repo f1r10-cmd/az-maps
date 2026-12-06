@@ -108,3 +108,7 @@ The demo generates its own synthetic image and boundary, checks deduplication, a
 ## Wikimedia candidate coordinate provenance
 
 The public-landmark inventory now records the camera-location coordinates reported by the Commons Location template (extmetadata GPSLatitude/GPSLongitude) separately from generic page coordinates. Both are candidate metadata, not verified ground truth; the final latitude and longitude remain unset until reviewed. Missing or invalid camera coordinates remain null. Source dimensions, size and reported capture date are recorded where available. The inventory does not infer the camera position from the landmark's coordinates.
+
+## Download verification and source provenance
+
+HTTP tests cover host restrictions, redirects, rate limits, content type and size. The downloader respects numeric and HTTP-date Retry-After headers, deferring long waits instead of increasing request pressure. Ingestion validates a bounded snapshot of the reviewed file before decoding, and records source SHA-256, original format and source byte size alongside the normalized derivative. Original bytes are not retained in the archive. No rights or privacy gates are bypassed.

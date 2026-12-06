@@ -7,7 +7,7 @@ This is a candidate-stage archive. Data acquisition is not complete.
 - Wikimedia inventory pilot (public landmarks only): 
   `export AZ_MAPS_CONTACT=you@example.org`
   `uv run python -m azmaps.commons maiden-tower --output data/candidates.jsonl`
-  Category existence, network response and actual candidate count are not yet verified.
+  User live pilot confirmed 50 candidate metadata records, 49 recognized license labels, 10 reported camera locations, 50 image dimensions, 50 reported capture dates, and about 187 MiB total source size. These are metadata, not downloaded or approved images.
 - Candidate inventory is not an approved manifest. Review source rights, license, public-place content and visible personal identifiers, verify actual camera coordinate and uncertainty before import. Page coordinates are not assumed to be camera coordinates. Do not copy candidate flags as true without review.
 - Other provider exports can be normalized by the data owner into the reviewed JSONL schema described in README. Automated provider adapters are not included. Verify each provider's API/storage terms before acquisition, even if individual media have open licenses.
 - Test the full CLI with synthetic fixtures before using any real media; test crash/restart, export, audit, rejected records, disk budget and duplicate metadata.
@@ -20,3 +20,5 @@ Dedicated KartaView, OSV-5M, Panoramax and Mapillary approved-export adapters; s
 ## Verified foundation
 
 The prior commit f609c51 passed all three Python CI jobs, including synthetic CLI and Parquet tests. Generic normalized local CSV/JSONL import, disk reserve, archive lock and region aggregate reports are implemented. The dedicated provider-native adapters and actual nationwide coverage are still absent. The intended collection scope is authorized public-place imagery, not private residences or person tracking. Remote manifest entries require reviewed-byte SHA-256.
+
+The next commit adds mocked download failure/backoff tests and source-byte provenance; these tests do not validate a live image download. An individually reviewed public-landmark sample is still required for live acquisition acceptance.

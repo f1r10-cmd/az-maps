@@ -97,11 +97,16 @@ class Archive:
         if source.stat().st_size > MAX_BYTES:
             raise ValueError("Image too large")
         reviewed = json.loads(row["metadata"]).get("reviewed_sha256")
-        if reviewed:
-            with source.open("rb") as f:
-                if hashlib.file_digest(f, "sha256").hexdigest() != reviewed:
-                    raise ValueError("Reviewed file checksum mismatch")
-        with Image.open(source) as im:
+        # Read a bounded snapshot: verify and decode the very same bytes.
+        import io
+        with source.open("rb") as f:
+            raw = f.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raise ValueError("Image too large")
+        source_digest = hashlib.sha256(raw).hexdigest()
+        if reviewed and source_digest != reviewed:
+            raise ValueError("Reviewed file checksum mismatch")
+        with Image.open(io.BytesIO(raw)) as im:
             if im.format not in {"JPEG", "PNG", "WEBP"} or getattr(im, "n_frames", 1) != 1:
                 raise ValueError("Unsupported image format")
             if im.width * im.height > MAX_PIXELS:
@@ -113,6 +118,10 @@ class Archive:
                 name = Path(tmp.name)
             try:
                 pixels.save(name, "JPEG", quality=92)
+                metadata = json.loads(row["metadata"])
+                metadata["source_sha256"] = source_digest
+                metadata["source_format"] = im.format
+                metadata["source_file_bytes"] = len(raw)
                 with name.open("rb") as f:
                     digest = hashlib.file_digest(f, "sha256").hexdigest()
                 if shutil.disk_usage(self.root).free < reserve_bytes:
@@ -123,8 +132,8 @@ class Archive:
                 os.replace(name, dest)
                 with self.db:
                     self.db.execute("INSERT OR IGNORE INTO objects VALUES(?,?,?,?,?)", (digest, str(rel), dest.stat().st_size, width, height))
-                    self.db.execute("UPDATE items SET status='done',attempts=attempts+1,sha256=?,path=?,error=NULL WHERE provider=? AND id=?",
-                                    (digest, str(rel), row["provider"], row["id"]))
+                    self.db.execute("UPDATE items SET status='done',attempts=attempts+1,sha256=?,path=?,metadata=?,error=NULL WHERE provider=? AND id=?",
+                                    (digest, str(rel), json.dumps(metadata, ensure_ascii=False), row["provider"], row["id"]))
             finally:
                 name.unlink(missing_ok=True)
     def stats(self):

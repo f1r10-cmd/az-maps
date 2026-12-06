@@ -7,6 +7,8 @@ import shutil
 import fcntl
 from contextlib import contextmanager
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 import httpx
@@ -14,20 +16,37 @@ from .archive import Archive, boundary, validate, MAX_BYTES
 
 # Only direct Wikimedia media delivery is enabled for remote reviewed manifests.
 # Other providers: use an authorized local export, no scraping or access bypass.
-def download(url, contact, dest):
+def retry_delay(value, attempt):
+    if value.isdigit():
+        return int(value)
+    if value:
+        try:
+            when = parsedate_to_datetime(value)
+            if when.tzinfo is not None:
+                return max(0, (when - datetime.now(timezone.utc)).total_seconds())
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return 2 ** (attempt + 1)
+
+def download(url, contact, dest, *, transport=None):
     p = urlsplit(url)
     if p.scheme != "https" or p.hostname != "upload.wikimedia.org" or p.username or p.password or p.port not in (None, 443):
         raise ValueError("Remote download host not enabled")
     if not contact or "@" not in contact:
         raise ValueError("Provide contact email via AZ_MAPS_CONTACT for Wikimedia")
-    with httpx.Client(timeout=40, follow_redirects=False, headers={"User-Agent": "AZMaps/0.2 (" + contact + ")"}) as c:
+    with httpx.Client(timeout=40, follow_redirects=False, transport=transport, headers={"User-Agent": "AZMaps/0.2 (" + contact + ")"}) as c:
         for attempt in range(3):
             with c.stream("GET", url) as r:
                 if r.status_code in {429, 500, 502, 503, 504} and attempt < 2:
                     wait = r.headers.get("Retry-After", "")
                 else:
                     r.raise_for_status()
-                    if not r.headers.get("Content-Type","").startswith("image/"):
+                    if r.status_code != 200:
+                        raise ValueError("Unexpected media response")
+                    content_length = r.headers.get("Content-Length","")
+                    if content_length.isdigit() and int(content_length) > MAX_BYTES:
+                        raise ValueError("Download too large")
+                    if not r.headers.get("Content-Type","").lower().startswith("image/"):
                         raise ValueError("Not an image response")
                     size = 0
                     with dest.open("wb") as f:
@@ -37,7 +56,7 @@ def download(url, contact, dest):
                                 raise ValueError("Download too large")
                             f.write(chunk)
                     return
-            delay = int(wait) if wait.isdigit() else 2 ** (attempt + 1)
+            delay = retry_delay(wait, attempt)
             if delay > 60:
                 raise ValueError("Server requested long backoff; resume later")
             time.sleep(delay)
