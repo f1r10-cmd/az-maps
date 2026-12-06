@@ -18,3 +18,12 @@ def test_one_shot(tmp_path):
     report=json.loads((output/"package.json").read_text())
     assert report["records"]==3
     assert report["unique_images"]==1
+
+
+def test_missing_inputs(tmp_path,capsys):
+    root=tmp_path/"archive"
+    assert run(root,tmp_path/"missing.jsonl",tmp_path/"missing.geojson",tmp_path/"delivery")==2
+    err=capsys.readouterr().err
+    assert "Reviewed manifest not found" in err
+    assert "Verified boundary not found" in err
+    assert not root.exists()

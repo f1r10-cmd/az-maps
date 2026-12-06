@@ -1,5 +1,5 @@
 """One-shot processing of an already reviewed and authorized manifest."""
-import argparse
+import sys
 import hashlib
 import json
 from pathlib import Path
@@ -18,6 +18,15 @@ def run(root, manifest, boundary, output, batch_size=1000, min_free_mib=512):
         raise ValueError("Output and archive must be separate directories")
     if not 1 <= batch_size <= 10000 or min_free_mib < 0:
         raise ValueError("Invalid batch size or disk reserve")
+    missing = [(name,path) for name,path in (("Reviewed manifest",manifest),("Verified boundary",boundary)) if not path.is_file()]
+    if missing:
+        for name,path in missing:
+            print(f"ERROR: {name} not found: {path}",file=sys.stderr)
+        print("Supply both verified inputs. Candidate metadata is not a reviewed manifest. For a self-contained offline test: python -m azmaps.demo --output NEW_DIRECTORY",file=sys.stderr)
+        return 2
+    if manifest.stat().st_size == 0:
+        print("ERROR: Reviewed manifest is empty",file=sys.stderr)
+        return 2
     root.mkdir(parents=True, exist_ok=True)
     # Do not mix a prior archive with a different one-shot input.
     signature = {"manifest":str(manifest),"manifest_sha256":digest(manifest),
