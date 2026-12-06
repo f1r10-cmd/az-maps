@@ -1,0 +1,75 @@
+"""Candidate-only inventory; no automatic license/privacy approval."""
+import argparse
+import json
+import os
+from pathlib import Path
+import httpx
+
+API = "https://commons.wikimedia.org/w/api.php"
+# Explicitly public landmarks, not residential streets, private addresses or people.
+CATEGORIES = {
+    "maiden-tower": "Category:Maiden Tower (Baku)",
+    "gobustan": "Category:Gobustan Rock Art Cultural Landscape",
+    "shirvanshahs": "Category:Palace of the Shirvanshahs",
+}
+LICENSE_MAP = {"CC BY 2.0":"CC-BY-2.0", "CC BY 3.0":"CC-BY-3.0", "CC BY 4.0":"CC-BY-4.0", "CC BY-SA 2.0":"CC-BY-SA-2.0", "CC BY-SA 3.0":"CC-BY-SA-3.0", "CC BY-SA 4.0":"CC-BY-SA-4.0", "CC0":"CC0-1.0"}
+
+def candidates(client, landmark, max_pages):
+    params = {"action":"query","format":"json","formatversion":2,
+              "generator":"categorymembers","gcmtitle":CATEGORIES[landmark],
+              "gcmnamespace":6,"gcmtype":"file","gcmlimit":25,
+              "prop":"imageinfo|coordinates","iiprop":"url|mime|extmetadata",
+              "maxlag":5}
+    seen = set()
+    for _ in range(max_pages):
+        response = client.get(API, params=params)
+        response.raise_for_status()
+        data = response.json()
+        if "error" in data:
+            raise RuntimeError("MediaWiki API error: " + data["error"].get("code","unknown"))
+        for page in data.get("query",{}).get("pages",[]):
+            pid = str(page["pageid"])
+            if pid in seen or not page.get("imageinfo"):
+                continue
+            seen.add(pid)
+            info = page["imageinfo"][0]
+            if info.get("mime") not in {"image/jpeg","image/png","image/webp"}:
+                continue
+            ext = info.get("extmetadata",{})
+            def value(k):
+                return ext.get(k,{}).get("value","")
+            yield {"provider":"wikimedia","id":pid,"title":page.get("title"),
+                   "category":"public_landmark","landmark":landmark,
+                   "license":LICENSE_MAP.get(value("LicenseShortName")),
+                   "license_label":value("LicenseShortName"),"license_url":value("LicenseUrl"),
+                   "attribution":value("Artist"),"source_url":info.get("descriptionurl"),
+                   "download_url":info.get("url"),
+                   "latitude":None,"longitude":None,
+                   "unverified_page_coordinates":page.get("coordinates",[]),
+                   "public_place_reviewed":False,"rights_reviewed":False,"privacy_reviewed":False}
+        continuation = data.get("continue")
+        if not continuation:
+            return
+        params.update(continuation)
+
+def main():
+    parser = argparse.ArgumentParser(description="Inventory public landmark candidate files")
+    parser.add_argument("landmark", choices=sorted(CATEGORIES))
+    parser.add_argument("--max-pages", type=int, choices=range(1,11), default=2)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args()
+    contact = os.getenv("AZ_MAPS_CONTACT","")
+    if "@" not in contact:
+        parser.error("Set AZ_MAPS_CONTACT to a contact email")
+    path = Path(args.output)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    # Exclusive creation: never overwrite prior reviews.
+    with httpx.Client(timeout=30, headers={"User-Agent":"AZMaps/0.2 ("+contact+")"}) as client, path.open("x", encoding="utf-8") as f:
+        count = 0
+        for r in candidates(client,args.landmark,args.max_pages):
+            f.write(json.dumps(r,ensure_ascii=False)+"\n")
+            count += 1
+    print(json.dumps({"candidates":count,"review_required":True}))
+
+if __name__ == "__main__":
+    main()
