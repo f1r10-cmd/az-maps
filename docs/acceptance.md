@@ -46,3 +46,5 @@ The operator reported the expanded Commons inventory completed all seven direct 
 The user confirmed 57 local tests passed and the multi-export batch processed the previously reviewed single Wikimedia file. KartaView local photo normalization and aggregate Panoramax GeoParquet counts are added, with synthetic tests only. Live provider retrieval and complete country coverage remain unverified.
 
 The KartaView and Panoramax count extension passed all three Python CI jobs at 803cb75. Direct approved Panoramax media from two explicit hosts is now enabled with the existing remote byte-hash, resource and backoff checks. Live Panoramax delivery and countrywide coverage are not verified.
+
+The operator's real country-subset pilot completed with one image, no failures and no corruption. CI at dfc41c4 passed all supported Python versions. The remote batch extension now supports previously reviewed direct media manifests and has a mocked two-provider download, resume, deduplication, and rejection test. No new live provider downloads or full country coverage have been established.

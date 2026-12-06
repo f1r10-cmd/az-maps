@@ -49,10 +49,13 @@ def set_cooldown(root, seconds):
     tmp.write_text(str(until),encoding="utf-8")
     os.replace(tmp,path)
 
-def download(url, contact, dest, *, transport=None, provider="wikimedia"):
+def validate_remote_url(url, provider):
     p = urlsplit(url)
     if p.scheme != "https" or p.hostname not in REMOTE_HOSTS.get(provider, set()) or p.username or p.password or p.port not in (None, 443):
         raise ValueError("Remote download host not enabled")
+
+def download(url, contact, dest, *, transport=None, provider="wikimedia"):
+    validate_remote_url(url, provider)
     if not contact or "@" not in contact:
         raise ValueError("Provide contact email via AZ_MAPS_CONTACT for remote media")
     with httpx.Client(timeout=40, follow_redirects=False, transport=transport, headers={"User-Agent": "AZMaps/0.2 (" + contact + ")"}) as c:

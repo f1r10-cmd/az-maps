@@ -7,7 +7,8 @@ import os
 import tempfile
 from pathlib import Path
 from shapely.geometry import Point
-from .archive import boundary
+from .archive import boundary, validate
+from .cli import validate_remote_url
 from .local_import import prepare, PROVIDERS
 from .mapillary_import import normalize as mapillary
 from .stac_import import normalize as panoramax
@@ -54,18 +55,30 @@ def combine(config, target, boundary_path, *, country_subset=False):
                 mode=entry.get("format","normalized")
                 if provider not in PROVIDERS:
                     raise ValueError("Unsupported provider")
-                source=(config.parent/entry["source_root"]).resolve(strict=True)
-                if not source.is_dir():
-                    raise ValueError("Source root must be a directory")
-                data=(config.parent/entry["input"]).resolve(strict=True)
-                if mode not in {"normalized","mapillary","panoramax","kartaview"} or (mode!="normalized" and provider!=mode):
+                if mode not in {"normalized","mapillary","panoramax","kartaview","remote"} or (mode not in {"normalized","remote"} and provider!=mode):
                     raise ValueError("Invalid provider format")
+                if mode=="remote":
+                    if provider not in {"wikimedia","panoramax"}:
+                        raise ValueError("Remote provider not enabled")
+                    source=None
+                else:
+                    source=(config.parent/entry["source_root"]).resolve(strict=True)
+                    if not source.is_dir():
+                        raise ValueError("Source root must be a directory")
+                data=(config.parent/entry["input"]).resolve(strict=True)
                 for n,row in enumerate(records(data),1):
                     try:
-                        if country_subset and not in_boundary(row if mode=="normalized" else row["review"],geom):
+                        if country_subset and not in_boundary(row if mode in {"normalized","remote"} else row["review"],geom):
                             outside+=1
                             continue
-                        if mode=="normalized":
+                        if mode=="remote":
+                            if row.get("provider",provider)!=provider or row.get("file") or not row.get("download_url"):
+                                raise ValueError("Expected reviewed remote media for configured provider")
+                            record=validate(dict(row,provider=provider),geom)
+                            validate_remote_url(record["download_url"],provider)
+                            if provider=="panoramax" and record["license"]!="CC-BY-SA-4.0":
+                                raise ValueError("Unsupported license for enabled Panoramax instances")
+                        elif mode=="normalized":
                             record=prepare(row,provider,source,geom)
                         else:
                             adapter={"mapillary":mapillary,"panoramax":panoramax,"kartaview":kartaview}[mode]
