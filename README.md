@@ -94,3 +94,13 @@ uv run az-maps quality --output data/quality.jsonl
 ```
 
 The quality report contains dimensions, aspect ratio, luminance statistics and bytes per unique image, for subsequent analysis by a separate team. It is not an AI model or an automated approval system.
+
+## Offline local acceptance demo
+
+```bash
+uv sync --extra dev --extra parquet
+uv run pytest -q
+uv run python -m azmaps.demo --output ./data/demo-01
+```
+
+The demo generates its own synthetic image and boundary, checks deduplication, audit, quality and regional aggregate export, and writes result.json. It does not download photographs or use real coordinates. Choose a new directory for each run. This is a local smoke test of the archive, not a validation of countrywide data acquisition.

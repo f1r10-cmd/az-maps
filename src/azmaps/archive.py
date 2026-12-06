@@ -76,13 +76,15 @@ class Archive:
             sha256 TEXT PRIMARY KEY, path TEXT NOT NULL, bytes INTEGER NOT NULL,
             width INTEGER NOT NULL, height INTEGER NOT NULL);
         """)
+        self.db.execute("CREATE INDEX IF NOT EXISTS items_queue ON items(status,attempts,provider,id)")
         self.db.commit()
     def close(self):
         self.db.close()
     def enqueue(self, r):
         with self.db:
-            self.db.execute("INSERT INTO items(provider,id,metadata) VALUES(?,?,?) ON CONFLICT(provider,id) DO NOTHING",
+            cursor = self.db.execute("INSERT INTO items(provider,id,metadata) VALUES(?,?,?) ON CONFLICT(provider,id) DO NOTHING",
                             (r["provider"], r["id"], json.dumps(r, ensure_ascii=False)))
+            return cursor.rowcount == 1
     def pending(self, limit):
         return list(self.db.execute("SELECT * FROM items WHERE status IN ('pending','error') ORDER BY attempts, provider,id LIMIT ?", (limit,)))
     def fail(self, row, error):

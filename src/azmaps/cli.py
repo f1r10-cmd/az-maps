@@ -73,7 +73,7 @@ def execute(a):
             print("Initialized")
         elif a.command == "import":
             geom = boundary(a.boundary)
-            count = rejected = 0
+            count = rejected = duplicates = 0
             manifest = Path(a.manifest).resolve()
             with manifest.open(encoding="utf-8") as f:
                 for n, line in enumerate(f, 1):
@@ -83,12 +83,14 @@ def execute(a):
                         r = validate(json.loads(line), geom)
                         if r.get("file"):
                             r["file"] = str((manifest.parent / r["file"]).resolve())
-                        store.enqueue(r)
-                        count += 1
+                        if store.enqueue(r):
+                            count += 1
+                        else:
+                            duplicates += 1
                     except (ValueError, KeyError, TypeError) as e:
                         rejected += 1
                         print(f"line {n}: rejected ({type(e).__name__})")
-            print(json.dumps({"accepted": count, "rejected": rejected}))
+            print(json.dumps({"accepted": count, "duplicates": duplicates, "rejected": rejected}))
             return int(rejected > 0)
         elif a.command == "collect":
             errors = done = 0
