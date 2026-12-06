@@ -7,7 +7,7 @@ name = "az-maps"
 version = "0.2.0"
 description = "Offline-first, licensed public-place imagery archive"
 requires-python = ">=3.12"
-dependencies = ["Pillow>=11", "httpx>=0.28", "shapely>=2"]
+dependencies = ["Pillow>=11", "httpx>=0.28", "shapely>=2", "mapbox-vector-tile>=2.1"]
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 parquet = ["pyarrow>=18"]
