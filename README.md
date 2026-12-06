@@ -83,3 +83,14 @@ uv run az-maps collect
 ```
 
 Repair requeues corrupt or missing objects and keeps their reviewed provenance; it does not fetch files by itself. If the original reviewed source is gone or changed, the item remains failed and requires a new review. Repair does not restore unreviewed original files.
+
+## Acquisition and quality selection are independent
+
+All approved, technically decodable supported images can enter the archive regardless of brightness, contrast, small dimensions or aesthetic quality. No minimum resolution or quality score is imposed. Exact duplicates share a stored object while their distinct provider records are retained. Technical resource limits and review of rights, public-place scope and privacy still apply before acquisition. The offline quality report is optional and never deletes or changes catalog records.
+
+```bash
+uv run az-maps collect --limit 100
+uv run az-maps quality --output data/quality.jsonl
+```
+
+The quality report contains dimensions, aspect ratio, luminance statistics and bytes per unique image, for subsequent analysis by a separate team. It is not an AI model or an automated approval system.

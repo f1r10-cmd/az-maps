@@ -120,6 +120,9 @@ def execute(a):
                                 (Path(d) / (str(batch.index(row)) + ".download")).unlink(missing_ok=True)
             print(json.dumps({"completed": done, "failed": errors, "disk_reserve_stop": stopped}))
             return int(errors > 0 or stopped)
+        elif a.command == "quality":
+            from .quality import write_report
+            print(json.dumps({"objects_reported": write_report(store, a.output)}))
         elif a.command == "stats":
             print(json.dumps(store.stats(), indent=2))
         elif a.command == "audit":
@@ -173,6 +176,8 @@ def main():
     q.add_argument("--limit", type=int, default=100)
     q.add_argument("--workers", type=int, choices=[1,2], default=1)
     q.add_argument("--min-free-mib", type=int, default=512)
+    q = sub.add_parser("quality")
+    q.add_argument("--output", required=True)
     sub.add_parser("stats")
     sub.add_parser("audit")
     sub.add_parser("repair")
