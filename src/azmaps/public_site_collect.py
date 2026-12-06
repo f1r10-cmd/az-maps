@@ -5,6 +5,7 @@ import json
 import math
 import os
 import shutil
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -89,7 +90,7 @@ def save_one(row,site,center,geom,root,contact):
             return True
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         staged=Path(tmp)/"image"
-        download(url,contact,staged,provider="mapillary")
+        download(url,contact,staged,provider="mapillary",timeout=httpx.Timeout(12.0,connect=5.0))
         with Image.open(staged) as im:
             if im.format!="JPEG":
                 raise ValueError("Expected JPEG rendition")
@@ -112,13 +113,16 @@ def run(client,geom,token,contact,root,*,pause=0.5):
     root=Path(root)
     for folder in ("images","metadata","sites"):
         (root/folder).mkdir(parents=True,exist_ok=True)
+    print("Loading public-site catalog...",file=sys.stderr,flush=True)
     sites=public_sites(client,geom)
     if not sites:
         raise ValueError("Public-site catalog returned no sites inside boundary")
+    print(f"Catalog: {len(sites)} public sites",file=sys.stderr,flush=True)
     failed=0
+    consecutive_network_errors=0
     complete=0
     stopped=False
-    for site,center in sites.items():
+    for index,(site,center) in enumerate(sites.items(),1):
         checkpoint=root/"sites"/(site+".json")
         if checkpoint.exists():
             complete+=1
@@ -127,19 +131,36 @@ def run(client,geom,token,contact,root,*,pause=0.5):
             stopped=True
             break
         try:
+            print(f"[{index}/{len(sites)}] {site}: querying Mapillary",file=sys.stderr,flush=True)
             rows=nearby(client,token,*center)
+            print(f"  {len(rows)} candidate images",file=sys.stderr,flush=True)
             accepted=0
-            for row in rows:
-                accepted+=int(save_one(row,site,center,geom,root,contact))
+            for number,row in enumerate(rows,1):
+                print(f"  [{number}/{len(rows)}] checking image",file=sys.stderr,flush=True)
+                saved=save_one(row,site,center,geom,root,contact)
+                accepted+=int(saved)
+                print("    saved or already present" if saved else "    outside public-site scope",file=sys.stderr,flush=True)
+                consecutive_network_errors=0
                 time.sleep(pause)
             checkpoint.write_text(json.dumps({"site":site,"returned":len(rows),"saved_or_present":accepted,"search_limit_reached":len(rows)>=20}))
             complete+=1
-        except DownloadBackoff:
+            consecutive_network_errors=0
+        except DownloadBackoff as exc:
+            print(f"Provider requested backoff: {exc.seconds} seconds; stopping.",file=sys.stderr,flush=True)
             stopped=True
             break
+        except httpx.RequestError as exc:
+            failed+=1
+            consecutive_network_errors+=1
+            print(f"{site}: {type(exc).__name__} ({consecutive_network_errors}/3 consecutive network failures)",file=sys.stderr,flush=True)
+            if consecutive_network_errors>=3:
+                print("Repeated network failures; stopping without marking sites complete.",file=sys.stderr,flush=True)
+                stopped=True
+                break
         except (ValueError,TypeError,KeyError,OSError,httpx.HTTPError) as exc:
             failed+=1
-            print(f"{site}: {type(exc).__name__}: "+(str(exc) if isinstance(exc,ValueError) else "request or file operation failed"),file=__import__("sys").stderr)
+            consecutive_network_errors=0
+            print(f"{site}: {type(exc).__name__}: "+(str(exc) if isinstance(exc,ValueError) else "request or file operation failed"),file=sys.stderr,flush=True)
         time.sleep(pause)
     return {"sites_catalogued":len(sites),"sites_completed":complete,"sites_failed":failed,"stopped":stopped,
             "images_saved":sum(1 for _ in (root/"metadata").glob("*.json")),
@@ -164,8 +185,12 @@ def main():
     with (root/".lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         try:
-            with httpx.Client(timeout=60,follow_redirects=False,headers={"User-Agent":"AZMaps/0.2 ("+contact+")"}) as client:
+            with httpx.Client(timeout=httpx.Timeout(30.0,connect=5.0),follow_redirects=False,headers={"User-Agent":"AZMaps/0.2 ("+contact+")"}) as client:
                 result=run(client,boundary(a.boundary),token,contact,root)
+        except KeyboardInterrupt:
+            saved=sum(1 for meta in (root/"metadata").glob("*.json") if (root/"images"/(meta.stem+".jpg")).is_file())
+            print(json.dumps({"status":"interrupted","images_saved":saved,"resume":True}),flush=True)
+            return 130
         except (ValueError,httpx.HTTPError) as exc:
             p.exit(2,"ERROR: "+(str(exc) if isinstance(exc,ValueError) else "Provider network request failed")+"\n")
         (root/"summary.json").write_text(json.dumps(result,indent=2))

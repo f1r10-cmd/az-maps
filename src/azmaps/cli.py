@@ -57,11 +57,11 @@ def validate_remote_url(url, provider):
     if p.scheme != "https" or p.hostname not in REMOTE_HOSTS.get(provider, set()) or p.username or p.password or p.port not in (None, 443):
         raise ValueError("Remote download host not enabled")
 
-def download(url, contact, dest, *, transport=None, provider="wikimedia"):
+def download(url, contact, dest, *, transport=None, provider="wikimedia", timeout=40):
     validate_remote_url(url, provider)
     if not contact or "@" not in contact:
         raise ValueError("Provide contact email via AZ_MAPS_CONTACT for remote media")
-    with httpx.Client(timeout=40, follow_redirects=False, transport=transport, headers={"User-Agent": "AZMaps/0.2 (" + contact + ")"}) as c:
+    with httpx.Client(timeout=timeout, follow_redirects=False, transport=transport, headers={"User-Agent": "AZMaps/0.2 (" + contact + ")"}) as c:
         for attempt in range(3):
             with c.stream("GET", url) as r:
                 if r.status_code in {429, 500, 502, 503, 504}:

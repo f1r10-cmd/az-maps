@@ -25,3 +25,16 @@ def test_catalog_denied():
     with httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(403))) as client:
         with pytest.raises(ValueError,match="Wikidata catalog HTTP 403"):
             m.public_sites(client,box(48,39,50,41))
+
+
+def test_repeated_network_failures_stop(tmp_path,monkeypatch,capsys):
+    monkeypatch.setattr(m,"public_sites",lambda client,geom:{f"Q{i}":(49,40) for i in range(1,6)})
+    def timeout(*args):
+        raise httpx.ReadTimeout("fixture timeout")
+    monkeypatch.setattr(m,"nearby",timeout)
+    with httpx.Client() as client:
+        r=m.run(client,box(48,39,50,41),"fixture","test@example.org",tmp_path,pause=0)
+    assert r["stopped"] and r["sites_failed"]==3 and r["sites_completed"]==0
+    assert not r["all_catalog_sites_processed"]
+    assert "Repeated network failures" in capsys.readouterr().err
+    assert not list((tmp_path/"sites").glob("*.json"))
