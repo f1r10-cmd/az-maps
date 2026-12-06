@@ -2,9 +2,11 @@
 import argparse
 import csv
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
+from shapely.geometry import Point
 from .archive import boundary
 from .local_import import prepare, PROVIDERS
 from .mapillary_import import normalize as mapillary
@@ -21,7 +23,19 @@ def records(path):
                 if line.strip():
                     yield json.loads(line)
 
-def combine(config, target, boundary_path):
+def in_boundary(row, geom):
+    """Use reviewed WGS84 camera coordinates, not unverified source geometry."""
+    try:
+        if isinstance(row["latitude"],bool) or isinstance(row["longitude"],bool):
+            raise ValueError("Boolean coordinates")
+        lat,lon=float(row["latitude"]),float(row["longitude"])
+    except (KeyError,TypeError,ValueError) as exc:
+        raise ValueError("Missing or invalid reviewed coordinates") from exc
+    if not (math.isfinite(lat) and math.isfinite(lon) and -90<=lat<=90 and -180<=lon<=180):
+        raise ValueError("Invalid WGS84 coordinates")
+    return geom.covers(Point(lon,lat))
+
+def combine(config, target, boundary_path, *, country_subset=False):
     config=Path(config).resolve()
     target=Path(target).resolve()
     geom=boundary(boundary_path)
@@ -31,6 +45,7 @@ def combine(config, target, boundary_path):
     target.parent.mkdir(parents=True,exist_ok=True)
     seen={}
     counts={}
+    outside=0
     with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=target.parent,delete=False) as out:
         temp=Path(out.name)
         try:
@@ -47,6 +62,9 @@ def combine(config, target, boundary_path):
                     raise ValueError("Invalid provider format")
                 for n,row in enumerate(records(data),1):
                     try:
+                        if country_subset and not in_boundary(row if mode=="normalized" else row["review"],geom):
+                            outside+=1
+                            continue
                         if mode=="normalized":
                             record=prepare(row,provider,source,geom)
                         else:
@@ -75,7 +93,10 @@ def combine(config, target, boundary_path):
                 os.link(temp,target)
         finally:
             temp.unlink(missing_ok=True)
-    return {"records":len(seen),"providers":counts}
+    result={"records":len(seen),"providers":counts}
+    if country_subset:
+        result["outside_boundary_skipped"]=outside
+    return result
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -84,11 +105,12 @@ def main():
     p.add_argument("--root",required=True)
     p.add_argument("--output",required=True)
     p.add_argument("--min-free-mib",type=int,default=512)
+    p.add_argument("--country-subset",action="store_true",help="Extract in-country records from an approved international export")
     a=p.parse_args()
     root=Path(a.root).resolve()
     manifest=root/"combined-reviewed.jsonl"
     try:
-        result=combine(a.config,manifest,a.boundary)
+        result=combine(a.config,manifest,a.boundary,country_subset=a.country_subset)
         print(json.dumps(result))
         return run(root,manifest,a.boundary,a.output,min_free_mib=a.min_free_mib)
     except (ValueError,KeyError,TypeError,OSError) as exc:
