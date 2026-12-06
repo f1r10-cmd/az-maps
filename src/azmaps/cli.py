@@ -126,6 +126,10 @@ def execute(a):
             bad = store.audit()
             print(json.dumps({"corrupt_or_missing": bad}))
             return int(bool(bad))
+        elif a.command == "repair":
+            with collector_lock(store.root):
+                bad = store.requeue_corrupt()
+            print(json.dumps({"requeued_objects": bad}))
         elif a.command == "export":
             path = Path(a.output)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -171,6 +175,7 @@ def main():
     q.add_argument("--min-free-mib", type=int, default=512)
     sub.add_parser("stats")
     sub.add_parser("audit")
+    sub.add_parser("repair")
     q = sub.add_parser("export")
     q.add_argument("--format", choices=["jsonl","parquet"], default="jsonl")
     q.add_argument("--output", required=True)

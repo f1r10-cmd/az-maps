@@ -71,3 +71,15 @@ uv run python -m azmaps.local_import --provider own --source-root ./approved-pho
 uv run az-maps import --boundary boundary.geojson data/manifest.jsonl
 uv run az-maps collect --min-free-mib 2048
 ```
+
+## Reviewed-byte integrity and repair
+
+Remote manifests require a lowercase 64-character `reviewed_sha256` of the exact source file already inspected by the reviewer. Local manifests may also supply this field. A changed file is rejected instead of silently ingesting different media. Review includes visible personal identifiers, public-place scope, coordinate provenance and reuse rights. EXIF removal alone is not anonymization.
+
+```bash
+uv run az-maps audit
+uv run az-maps repair
+uv run az-maps collect
+```
+
+Repair requeues corrupt or missing objects and keeps their reviewed provenance; it does not fetch files by itself. If the original reviewed source is gone or changed, the item remains failed and requires a new review. Repair does not restore unreviewed original files.

@@ -36,7 +36,8 @@ def validate(record, geom):
         raise ValueError("Public-place review required")
     if r.get("privacy_reviewed") is not True or r.get("rights_reviewed") is not True:
         raise ValueError("Privacy and reuse permission review required")
-    if not urlsplit(r["source_url"]).scheme == "https":
+    provenance = urlsplit(r["source_url"])
+    if provenance.scheme != "https" or not provenance.hostname or provenance.username or provenance.password:
         raise ValueError("HTTPS provenance required")
     for k in ("latitude", "longitude"):
         if isinstance(r.get(k), bool):
@@ -44,10 +45,17 @@ def validate(record, geom):
         r[k] = float(r[k])
         if not math.isfinite(r[k]):
             raise ValueError("Invalid coordinates")
+    if not (-90 <= r["latitude"] <= 90 and -180 <= r["longitude"] <= 180):
+        raise ValueError("Invalid WGS84 coordinates")
     if not geom.covers(Point(r["longitude"], r["latitude"])):
         raise ValueError("Outside supplied boundary")
     if bool(r.get("file")) == bool(r.get("download_url")):
         raise ValueError("Specify exactly one local file or approved download URL")
+    digest = r.get("reviewed_sha256")
+    if digest is not None and (not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest)):
+        raise ValueError("Invalid reviewed_sha256")
+    if r.get("download_url") and not digest:
+        raise ValueError("Remote file requires reviewed SHA-256")
     return r
 
 class Archive:
@@ -86,6 +94,11 @@ class Archive:
         source = Path(source)
         if source.stat().st_size > MAX_BYTES:
             raise ValueError("Image too large")
+        reviewed = json.loads(row["metadata"]).get("reviewed_sha256")
+        if reviewed:
+            with source.open("rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != reviewed:
+                    raise ValueError("Reviewed file checksum mismatch")
         with Image.open(source) as im:
             if im.format not in {"JPEG", "PNG", "WEBP"} or getattr(im, "n_frames", 1) != 1:
                 raise ValueError("Unsupported image format")
@@ -124,6 +137,15 @@ class Archive:
                 r.pop(key, None)
             r.update(sha256=row["sha256"], local_path=row["path"], width=row["width"], height=row["height"], bytes=row["bytes"], transformation="JPEG re-encode; EXIF removed")
             yield r
+    def requeue_corrupt(self):
+        """Keep provenance; remove bad object references and retry approved items."""
+        bad = self.audit()
+        with self.db:
+            for digest in bad:
+                self.db.execute("UPDATE items SET status='pending',sha256=NULL,path=NULL,error='audit: corrupt or missing' WHERE sha256=?", (digest,))
+                self.db.execute("DELETE FROM objects WHERE sha256=?", (digest,))
+        return bad
+
     def audit(self):
         bad = []
         for r in self.db.execute("SELECT * FROM objects"):
