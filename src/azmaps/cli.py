@@ -14,8 +14,11 @@ from urllib.parse import urlsplit
 import httpx
 from .archive import Archive, boundary, validate, MAX_BYTES
 
-# Only direct Wikimedia media delivery is enabled for remote reviewed manifests.
-# Other providers: use an authorized local export, no scraping or access bypass.
+# Direct media from explicit approved providers only, no redirects or access bypass.
+REMOTE_HOSTS = {
+    "wikimedia": {"upload.wikimedia.org"},
+    "panoramax": {"panoramax.openstreetmap.fr", "panoramax.mapcomplete.org"},
+}
 def retry_delay(value, attempt):
     if value.isdigit():
         return int(value)
@@ -46,12 +49,12 @@ def set_cooldown(root, seconds):
     tmp.write_text(str(until),encoding="utf-8")
     os.replace(tmp,path)
 
-def download(url, contact, dest, *, transport=None):
+def download(url, contact, dest, *, transport=None, provider="wikimedia"):
     p = urlsplit(url)
-    if p.scheme != "https" or p.hostname != "upload.wikimedia.org" or p.username or p.password or p.port not in (None, 443):
+    if p.scheme != "https" or p.hostname not in REMOTE_HOSTS.get(provider, set()) or p.username or p.password or p.port not in (None, 443):
         raise ValueError("Remote download host not enabled")
     if not contact or "@" not in contact:
-        raise ValueError("Provide contact email via AZ_MAPS_CONTACT for Wikimedia")
+        raise ValueError("Provide contact email via AZ_MAPS_CONTACT for remote media")
     with httpx.Client(timeout=40, follow_redirects=False, transport=transport, headers={"User-Agent": "AZMaps/0.2 (" + contact + ")"}) as c:
         for attempt in range(3):
             with c.stream("GET", url) as r:
@@ -89,7 +92,14 @@ def stage(row, folder, contact):
     if r.get("file"):
         return Path(r["file"]), False
     p = folder / (str(row["slot"]) + ".download")
-    download(r["download_url"], contact, p)
+    if r["provider"] == "panoramax":
+        if r.get("license") != "CC-BY-SA-4.0":
+            raise ValueError("Unsupported license for enabled Panoramax instances")
+        download(r["download_url"], contact, p, provider="panoramax")
+    elif r["provider"] == "wikimedia":
+        download(r["download_url"], contact, p)
+    else:
+        raise ValueError("Remote provider not enabled")
     return p, True
 
 @contextmanager

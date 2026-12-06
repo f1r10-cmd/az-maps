@@ -44,3 +44,5 @@ The operator reported successful boundary download (geoBoundaries AZE ADM0, CC B
 The operator reported the expanded Commons inventory completed all seven direct categories, with 693 unique candidate records. CI for a2ab171 passed all three Python versions. Candidate metadata alone does not establish image rights or verified coordinates. The multi-export batch combines already reviewed local files; its synthetic acceptance covers cross-provider deduplication and rejected unreviewed input.
 
 The user confirmed 57 local tests passed and the multi-export batch processed the previously reviewed single Wikimedia file. KartaView local photo normalization and aggregate Panoramax GeoParquet counts are added, with synthetic tests only. Live provider retrieval and complete country coverage remain unverified.
+
+The KartaView and Panoramax count extension passed all three Python CI jobs at 803cb75. Direct approved Panoramax media from two explicit hosts is now enabled with the existing remote byte-hash, resource and backoff checks. Live Panoramax delivery and countrywide coverage are not verified.

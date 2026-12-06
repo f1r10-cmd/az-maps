@@ -202,3 +202,7 @@ Panoramax documents a weekly STAC GeoParquet export at https://docs.panoramax.fr
 ```bash
 uv run python -m azmaps.panoramax_counts --input panoramax.parquet --boundary boundary.geojson
 ```
+
+## Reviewed remote Panoramax media
+
+For a reviewed manifest, the one-shot collector now accepts direct HTTPS media URLs hosted by the OSM-France and MapComplete Panoramax instances (listed at https://explore.panoramax.fr/en/instances with CC-BY-SA-4.0). Use provider panoramax, the actual source license and attribution, reviewed coordinates and reviewed SHA-256 of the exact public blurred asset. Only direct same-host media responses are accepted; redirects and external asset hosts remain unsupported. The original unblurred asset is not requested. This does not discover images geographically or bypass review. Other instances and providers use authorized local exports. The official Panoramax documentation distinguishes the instance media from federated metadata and requires open derivative data: https://docs.panoramax.fr/federated-catalog/ . The new remote branch has mocked tests, not a live Panoramax acceptance run.
