@@ -245,6 +245,12 @@ def main():
         q.add_argument("--boundary", required=True)
         if command == "import":
             q.add_argument("manifest")
+    q = sub.add_parser("run")
+    q.add_argument("--manifest", required=True)
+    q.add_argument("--boundary", required=True)
+    q.add_argument("--output", required=True)
+    q.add_argument("--batch-size", type=int, default=1000)
+    q.add_argument("--min-free-mib", type=int, default=512)
     q = sub.add_parser("collect")
     q.add_argument("--limit", type=int, default=100)
     q.add_argument("--workers", type=int, choices=[1,2], default=1)
@@ -267,6 +273,9 @@ def main():
         p.error("--limit must be 1..10000")
     if getattr(a, "min_free_mib", 0) < 0:
         p.error("--min-free-mib must be nonnegative")
+    if a.command == "run":
+        from .run_once import run
+        return run(a.root,a.manifest,a.boundary,a.output,a.batch_size,a.min_free_mib)
     if a.command == "verify-package":
         from .package import verify
         print(json.dumps(verify(a.directory),indent=2))

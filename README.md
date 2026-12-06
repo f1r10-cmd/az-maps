@@ -157,3 +157,11 @@ The synthetic demo retains its generated source file in fixtures/ rather than a 
 ## High-resolution public-place imagery
 
 The reviewed-image decoder accepts at most 64 million pixels and 64 MiB of source bytes. The limit is checked before full decoding; decoding/normalization remains serial while download staging is bounded. Full resolution is retained in the normalized derivative, not original JPEG bytes. The pilot's 59.41 MP image fits this pixel budget, but full archive ingestion and peak-memory measurement of that image have not yet been performed. Do not disable decompression-bomb protection.
+
+## One-shot handoff
+
+For a dedicated reviewed manifest and verified boundary, use a single command to import, drain the approved queue in batches, audit, package and verify, then exit. It does not run a daemon or discover a nationwide dataset. Use a new archive root and output directory on the first invocation. Resume with exactly the same command and unchanged inputs after resolving a disk, download or validation failure. Do not run other archive commands concurrently. Packaging requires additional disk space for a copy of the approved derivatives.
+
+```bash
+uv run az-maps --root data/one-shot run --manifest reviewed.jsonl --boundary boundary.geojson --output delivery
+```
