@@ -45,3 +45,15 @@ The same collect command resumes pending and failed items. Only one collector pr
 ## Acceptance gaps
 
 Live provider retrieval, independent country boundary validation, metadata catalog inventory, automated privacy review, original-format retention, and dataset-scale performance testing are not complete. Countrywide image counts are unknown. This is a data pipeline foundation, not a production acceptance claim. Do not start a countrywide collection until source rights, privacy process and resource limits are verified.
+
+## Additional commands
+
+```bash
+# Candidate list only, no automatic approval:
+export AZ_MAPS_CONTACT='your-contact-email'
+uv run python -m azmaps.commons maiden-tower --output data/candidates.jsonl
+# Aggregate reviewed archived imagery by separately supplied region boundaries:
+uv run python -m azmaps.coverage --regions regions.geojson --output data/coverage.json
+```
+
+Coverage is a count of approved, already archived records and unique images, not proof of total provider coverage. The polygon files are not included. Candidate metadata coordinates must be independently verified before import.
