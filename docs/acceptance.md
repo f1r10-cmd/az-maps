@@ -1,0 +1,18 @@
+# Acceptance gates
+
+This is a candidate-stage archive. Data acquisition is not complete.
+
+- Unit tests must pass on Python 3.12–3.14; GitHub Actions CI must be observed.
+- Obtain and verify an Azerbaijan polygon separately. Check country scope, attribution and provenance.
+- Wikimedia inventory pilot (public landmarks only): 
+  `export AZ_MAPS_CONTACT=you@example.org`
+  `uv run python -m azmaps.commons maiden-tower --output data/candidates.jsonl`
+  Category existence, network response and actual candidate count are not yet verified.
+- Candidate inventory is not an approved manifest. Review source rights, license, public-place content and visible personal identifiers, verify actual camera coordinate and uncertainty before import. Page coordinates are not assumed to be camera coordinates. Do not copy candidate flags as true without review.
+- Other provider exports can be normalized by the data owner into the reviewed JSONL schema described in README. Automated provider adapters are not included. Verify each provider's API/storage terms before acquisition, even if individual media have open licenses.
+- Test the full CLI with synthetic fixtures before using any real media; test crash/restart, export, audit, rejected records, disk budget and duplicate metadata.
+- No AI model, private-address search or tracking features.
+- Keep secrets, image data and the local catalog out of the public GitHub repository.
+
+## Outstanding
+Dedicated KartaView, OSV-5M, Panoramax and Mapillary approved-export adapters; source coverage and actual counts; original archive policy; production-scale tests; automated visual redaction. No release or nationwide scan is approved yet.
