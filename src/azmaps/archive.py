@@ -87,6 +87,20 @@ class Archive:
             return cursor.rowcount == 1
     def pending(self, limit):
         return list(self.db.execute("SELECT * FROM items WHERE status IN ('pending','error') ORDER BY attempts, provider,id LIMIT ?", (limit,)))
+
+    def enqueue_many(self, records):
+        """Commit a bounded batch of already validated records atomically."""
+        with self.db:
+            before = self.db.total_changes
+            self.db.executemany("INSERT INTO items(provider,id,metadata) VALUES(?,?,?) ON CONFLICT(provider,id) DO NOTHING",
+                ((r["provider"],r["id"],json.dumps(r,ensure_ascii=False)) for r in records))
+            return self.db.total_changes - before
+
+    def database_check(self):
+        """Check SQLite pages and catalog references without modifying data."""
+        sqlite_result = [r[0] for r in self.db.execute("PRAGMA integrity_check")]
+        missing = self.db.execute("SELECT count(*) FROM items i LEFT JOIN objects o ON i.sha256=o.sha256 WHERE i.status='done' AND (o.sha256 IS NULL OR i.path IS NULL OR i.path!=o.path)").fetchone()[0]
+        return {"sqlite_ok":sqlite_result==["ok"],"inconsistent_records":missing}
     def fail(self, row, error):
         with self.db:
             self.db.execute("UPDATE items SET status='error',attempts=attempts+1,error=? WHERE provider=? AND id=?",

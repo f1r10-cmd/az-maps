@@ -133,3 +133,7 @@ uv run python -m azmaps.stac_import --help
 ```
 
 This adapter does not perform a geographic crawl or fetch remote STAC assets. Actual provider-native exports still need real-file acceptance tests.
+
+## Catalog-scale import and health checks
+
+Manifest import commits validated records in batches of at most 1,000 instead of one transaction per record. Already known provider IDs are counted as duplicates. The offline `az-maps check-db` command runs SQLite integrity and completed-record reference checks; use `audit` separately for image-byte checks. A synthetic 10,000-record test exercises catalog insertion, repeated import and queue selection without fetching or storing personal or geographic data. This is not a measured live provider throughput benchmark.

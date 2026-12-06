@@ -93,6 +93,7 @@ def execute(a):
         elif a.command == "import":
             geom = boundary(a.boundary)
             count = rejected = duplicates = 0
+            batch = []
             manifest = Path(a.manifest).resolve()
             with manifest.open(encoding="utf-8") as f:
                 for n, line in enumerate(f, 1):
@@ -102,13 +103,19 @@ def execute(a):
                         r = validate(json.loads(line), geom)
                         if r.get("file"):
                             r["file"] = str((manifest.parent / r["file"]).resolve())
-                        if store.enqueue(r):
-                            count += 1
-                        else:
-                            duplicates += 1
+                        batch.append(r)
                     except (ValueError, KeyError, TypeError) as e:
                         rejected += 1
                         print(f"line {n}: rejected ({type(e).__name__})")
+                    if len(batch)>=1000:
+                        inserted=store.enqueue_many(batch)
+                        count+=inserted
+                        duplicates+=len(batch)-inserted
+                        batch.clear()
+            if batch:
+                inserted=store.enqueue_many(batch)
+                count+=inserted
+                duplicates+=len(batch)-inserted
             print(json.dumps({"accepted": count, "duplicates": duplicates, "rejected": rejected}))
             return int(rejected > 0)
         elif a.command == "collect":
@@ -149,6 +156,10 @@ def execute(a):
         elif a.command == "quality":
             from .quality import write_report
             print(json.dumps({"objects_reported": write_report(store, a.output)}))
+        elif a.command == "check-db":
+            result=store.database_check()
+            print(json.dumps(result))
+            return int(not result["sqlite_ok"] or result["inconsistent_records"]>0)
         elif a.command == "stats":
             print(json.dumps(store.stats(), indent=2))
         elif a.command == "audit":
@@ -209,6 +220,7 @@ def main():
     q = sub.add_parser("quality")
     q.add_argument("--output", required=True)
     sub.add_parser("stats")
+    sub.add_parser("check-db")
     sub.add_parser("audit")
     sub.add_parser("repair")
     q = sub.add_parser("export")
