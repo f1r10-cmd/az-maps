@@ -26,3 +26,7 @@ The next commit adds mocked download failure/backoff tests and source-byte prove
 ## Catalog and delivery acceptance
 
 The Panoramax single reviewed local STAC adapter passed the Python 3.12–3.14 CI matrix. Portable package verification and individual review workflow passed the preceding matrix. Batch ingestion and database consistency checks now have synthetic 10,000-record coverage. Actual provider-native file acceptance, authorized live media downloads, and countrywide image counts remain unverified. The release scope is reviewed, authorized public-place imagery, not unrestricted address imagery acquisition.
+
+## Mapillary local adapter
+
+The 10,000 synthetic catalog-record test and all preceding tests passed Python 3.12–3.14 CI at 22748d2. The Mapillary adapter handles one authorized individually reviewed local export; it is not a live API or geographic crawler. KartaView and OSV-5M still use normalized manifests. Real media acceptance and actual coverage remain unverified.

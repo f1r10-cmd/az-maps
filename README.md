@@ -137,3 +137,11 @@ This adapter does not perform a geographic crawl or fetch remote STAC assets. Ac
 ## Catalog-scale import and health checks
 
 Manifest import commits validated records in batches of at most 1,000 instead of one transaction per record. Already known provider IDs are counted as duplicates. The offline `az-maps check-db` command runs SQLite integrity and completed-record reference checks; use `audit` separately for image-byte checks. A synthetic 10,000-record test exercises catalog insertion, repeated import and queue selection without fetching or storing personal or geographic data. This is not a measured live provider throughput benchmark.
+
+## Mapillary reviewed local export adapter
+
+The Mapillary Python SDK documents original and computed GeoJSON geometry, camera type and capture time (https://mapillary.github.io/mapillary-python-sdk/docs/mapillary.config.api/mapillary.config.api.entities/). The local adapter reads a single saved image metadata object and matching individual review with a reviewed source hash, verified coordinates, evidence and source rights. Original and computed coordinates are recorded as distinct, unverified provider evidence. Camera type and panoramic status are retained as reported metadata. The adapter does not fetch media or store raw provider credentials or profile data. A synthetic integration test covers normalized import through verified offline package delivery.
+
+```bash
+uv run python -m azmaps.mapillary_import --help
+```
