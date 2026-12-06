@@ -8,3 +8,9 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+
+# Local operational data and personal review records
+/reviewed.jsonl
+/boundary.geojson
+/boundary.geojson.source.json
+/delivery/

@@ -171,3 +171,7 @@ The one-shot command requires real files at both input paths; they are not shipp
 ## Prepare actual pilot inputs
 
 `uv run python -m azmaps.prepare_pilot --boundary-only` fetches the current geoBoundaries gbOpen Azerbaijan ADM0 file and saves its source metadata. Geometry and representative city containment checks are sanity checks, not certification of legal boundaries. Review the source scope before use. To prepare the manifest for an already downloaded public landmark photo, run `uv run python -m azmaps.prepare_pilot` after inspecting the exact local file and source. The helper uses data/live-pilot/candidate.json and data/live-pilot/source-image by default and requires actual review and coordinate evidence. It will not auto-approve the candidate or download more images.
+
+## Finite public-monument inventory
+
+`uv run python -m azmaps.commons all --max-pages 10 --output data/monuments.jsonl` inventories direct files in seven explicit Commons public-monument categories in Baku, Gobustan, Ganja, Sheki and Nakhchivan. Duplicate page IDs are written once; the summary identifies categories where pagination was capped. This is a metadata-only candidate inventory, not a countrywide street or residential crawl; nested categories and other sources are not included. It does not approve or download candidates. For authorized and reviewed provider exports, use the existing one-shot run command; it is noninteractive.
