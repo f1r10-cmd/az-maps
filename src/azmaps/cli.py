@@ -28,6 +28,24 @@ def retry_delay(value, attempt):
             pass
     return 2 ** (attempt + 1)
 
+class DownloadBackoff(ValueError):
+    def __init__(self, seconds):
+        self.seconds=max(1,seconds)
+        super().__init__("Server requested backoff; resume later")
+
+def cooldown_remaining(root):
+    path=Path(root)/".remote-cooldown"
+    if not path.exists():
+        return 0
+    return max(0,float(path.read_text())-time.time())
+
+def set_cooldown(root, seconds):
+    path=Path(root)/".remote-cooldown"
+    tmp=path.with_suffix(".tmp")
+    until=time.time()+max(seconds,cooldown_remaining(root))
+    tmp.write_text(str(until),encoding="utf-8")
+    os.replace(tmp,path)
+
 def download(url, contact, dest, *, transport=None):
     p = urlsplit(url)
     if p.scheme != "https" or p.hostname != "upload.wikimedia.org" or p.username or p.password or p.port not in (None, 443):
@@ -37,8 +55,12 @@ def download(url, contact, dest, *, transport=None):
     with httpx.Client(timeout=40, follow_redirects=False, transport=transport, headers={"User-Agent": "AZMaps/0.2 (" + contact + ")"}) as c:
         for attempt in range(3):
             with c.stream("GET", url) as r:
-                if r.status_code in {429, 500, 502, 503, 504} and attempt < 2:
+                if r.status_code in {429, 500, 502, 503, 504}:
                     wait = r.headers.get("Retry-After", "")
+                    if attempt == 2:
+                        if r.status_code in {429,503} or wait:
+                            raise DownloadBackoff(retry_delay(wait,attempt))
+                        r.raise_for_status()
                 else:
                     r.raise_for_status()
                     if r.status_code != 200:
@@ -58,7 +80,7 @@ def download(url, contact, dest, *, transport=None):
                     return
             delay = retry_delay(wait, attempt)
             if delay > 60:
-                raise ValueError("Server requested long backoff; resume later")
+                raise DownloadBackoff(delay)
             time.sleep(delay)
     raise ValueError("Download retries exhausted")
 
@@ -119,18 +141,26 @@ def execute(a):
             print(json.dumps({"accepted": count, "duplicates": duplicates, "rejected": rejected}))
             return int(rejected > 0)
         elif a.command == "collect":
-            errors = done = 0
+            errors = done = deferred = 0
+            remote_stop = False
             reserve = a.min_free_mib * 1024 * 1024
             stopped = False
             with collector_lock(store.root):
                 rows = store.pending(a.limit)
-                with tempfile.TemporaryDirectory(dir=store.root) as d, concurrent.futures.ThreadPoolExecutor(max_workers=a.workers) as pool:
+                # Use a single worker whenever a reviewed remote URL is queued:
+                # a server backoff must stop subsequent requests, not just one item.
+                has_remote=any(json.loads(r["metadata"]).get("download_url") for r in rows)
+                workers=1 if has_remote else a.workers
+                if has_remote and cooldown_remaining(store.root)>0:
+                    print(json.dumps({"completed":0,"failed":0,"disk_reserve_stop":False,"remote_backoff_stop":True,"deferred":len(rows),"retry_after_seconds":int(cooldown_remaining(store.root))+1}))
+                    return 1
+                with tempfile.TemporaryDirectory(dir=store.root) as d, concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
                     # Bound staged files to one small batch, not the entire queue.
-                    for offset in range(0, len(rows), a.workers):
-                        if shutil.disk_usage(store.root).free < reserve + a.workers * MAX_BYTES + 2 * MAX_BYTES:
+                    for offset in range(0, len(rows), workers):
+                        if shutil.disk_usage(store.root).free < reserve + workers * MAX_BYTES + 2 * MAX_BYTES:
                             stopped = True
                             break
-                        batch = rows[offset:offset+a.workers]
+                        batch = rows[offset:offset+workers]
                         tasks = {pool.submit(stage, dict(row, slot=i), Path(d), os.getenv("AZ_MAPS_CONTACT")): row for i, row in enumerate(batch)}
                         for task in concurrent.futures.as_completed(tasks):
                             row = tasks[task]
@@ -142,12 +172,18 @@ def execute(a):
                                 finally:
                                     if temp:
                                         p.unlink(missing_ok=True)
+                            except DownloadBackoff as e:
+                                set_cooldown(store.root,e.seconds)
+                                remote_stop=True
+                                deferred=len(rows)-offset
                             except Exception as e:
                                 store.fail(row, type(e).__name__)
                                 errors += 1
                                 (Path(d) / (str(batch.index(row)) + ".download")).unlink(missing_ok=True)
-            print(json.dumps({"completed": done, "failed": errors, "disk_reserve_stop": stopped}))
-            return int(errors > 0 or stopped)
+                        if remote_stop:
+                            break
+            print(json.dumps({"completed":done,"failed":errors,"disk_reserve_stop":stopped,"remote_backoff_stop":remote_stop,"deferred":deferred}))
+            return int(errors > 0 or stopped or remote_stop)
         elif a.command == "package":
             from .package import package
             with collector_lock(store.root):

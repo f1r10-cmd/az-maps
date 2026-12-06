@@ -145,3 +145,7 @@ The Mapillary Python SDK documents original and computed GeoJSON geometry, camer
 ```bash
 uv run python -m azmaps.mapillary_import --help
 ```
+
+## Persistent remote backoff and acceptance
+
+If a reviewed remote download requests a long Retry-After interval or exhausts its 429/503 retry budget, collection stops rather than sending subsequent image requests. The archive stores the cooldown deadline locally and refuses remote work until it expires, including after a process restart. Reviewed remote work is serialized; local-only staging retains the existing worker option. A mocked HTTP integration test exercises cooldown, restart, actual JPEG decoding, hash mismatch rejection, deduplication, audit and portable delivery. This test does not contact Wikimedia or establish real-world download permission or throughput.
