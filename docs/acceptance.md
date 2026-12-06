@@ -48,3 +48,5 @@ The user confirmed 57 local tests passed and the multi-export batch processed th
 The KartaView and Panoramax count extension passed all three Python CI jobs at 803cb75. Direct approved Panoramax media from two explicit hosts is now enabled with the existing remote byte-hash, resource and backoff checks. Live Panoramax delivery and countrywide coverage are not verified.
 
 The operator's real country-subset pilot completed with one image, no failures and no corruption. CI at dfc41c4 passed all supported Python versions. The remote batch extension now supports previously reviewed direct media manifests and has a mocked two-provider download, resume, deduplication, and rejection test. No new live provider downloads or full country coverage have been established.
+
+At c1151c3 the reviewed remote batch CI completed successfully. The country-scoped cultural catalog adds a bounded automatic discovery path using Wikidata's public monument/museum/archaeological-site image references. It is a mocked-test candidate inventory; live query response and coverage have not been established. No unrestricted nationwide street or private-address collection is delivered.
