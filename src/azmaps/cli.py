@@ -141,6 +141,11 @@ def execute(a):
                                 (Path(d) / (str(batch.index(row)) + ".download")).unlink(missing_ok=True)
             print(json.dumps({"completed": done, "failed": errors, "disk_reserve_stop": stopped}))
             return int(errors > 0 or stopped)
+        elif a.command == "package":
+            from .package import package
+            with collector_lock(store.root):
+                result=package(store,a.output)
+            print(json.dumps(result,indent=2))
         elif a.command == "quality":
             from .quality import write_report
             print(json.dumps({"objects_reported": write_report(store, a.output)}))
@@ -197,6 +202,10 @@ def main():
     q.add_argument("--limit", type=int, default=100)
     q.add_argument("--workers", type=int, choices=[1,2], default=1)
     q.add_argument("--min-free-mib", type=int, default=512)
+    q = sub.add_parser("package")
+    q.add_argument("--output", required=True)
+    q = sub.add_parser("verify-package")
+    q.add_argument("directory")
     q = sub.add_parser("quality")
     q.add_argument("--output", required=True)
     sub.add_parser("stats")
@@ -210,6 +219,10 @@ def main():
         p.error("--limit must be 1..10000")
     if getattr(a, "min_free_mib", 0) < 0:
         p.error("--min-free-mib must be nonnegative")
+    if a.command == "verify-package":
+        from .package import verify
+        print(json.dumps(verify(a.directory),indent=2))
+        return 0
     return execute(a)
 
 if __name__ == "__main__":

@@ -112,3 +112,14 @@ The public-landmark inventory now records the camera-location coordinates report
 ## Download verification and source provenance
 
 HTTP tests cover host restrictions, redirects, rate limits, content type and size. The downloader respects numeric and HTTP-date Retry-After headers, deferring long waits instead of increasing request pressure. Ingestion validates a bounded snapshot of the reviewed file before decoding, and records source SHA-256, original format and source byte size alongside the normalized derivative. Original bytes are not retained in the archive. No rights or privacy gates are bypassed.
+
+## Portable delivery and one-image review
+
+The offline package command exports reviewed image derivatives and metadata into a new directory outside the archive root. It audits source objects, copies each unique image once, verifies copied bytes, and writes an integrity manifest. Verification needs no database or network. The package is not a signed authenticity certificate; SHA-256 detects accidental changes relative to its manifest. Preserve source attribution and applicable licenses; do not publish private data.
+
+```bash
+uv run az-maps package --output ./delivery-01
+uv run az-maps verify-package ./delivery-01
+```
+
+For a single public-landmark Commons candidate, `uv run python -m azmaps.review --help` describes the local review helper. Only use it after actually reviewing the exact local image, source rights, privacy and verified camera location; the helper does not verify those decisions itself. It binds the reviewed file to a SHA-256 hash and produces a manifest for the existing import/collect commands. No automatic approval is performed.
