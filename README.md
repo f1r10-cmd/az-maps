@@ -104,3 +104,7 @@ uv run python -m azmaps.demo --output ./data/demo-01
 ```
 
 The demo generates its own synthetic image and boundary, checks deduplication, audit, quality and regional aggregate export, and writes result.json. It does not download photographs or use real coordinates. Choose a new directory for each run. This is a local smoke test of the archive, not a validation of countrywide data acquisition.
+
+## Wikimedia candidate coordinate provenance
+
+The public-landmark inventory now records the camera-location coordinates reported by the Commons Location template (extmetadata GPSLatitude/GPSLongitude) separately from generic page coordinates. Both are candidate metadata, not verified ground truth; the final latitude and longitude remain unset until reviewed. Missing or invalid camera coordinates remain null. Source dimensions, size and reported capture date are recorded where available. The inventory does not infer the camera position from the landmark's coordinates.

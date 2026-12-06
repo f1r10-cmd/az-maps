@@ -1,6 +1,7 @@
 """Candidate-only inventory; no automatic license/privacy approval."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import httpx
@@ -14,11 +15,22 @@ CATEGORIES = {
 }
 LICENSE_MAP = {"CC BY 2.0":"CC-BY-2.0", "CC BY 3.0":"CC-BY-3.0", "CC BY 4.0":"CC-BY-4.0", "CC BY-SA 2.0":"CC-BY-SA-2.0", "CC BY-SA 3.0":"CC-BY-SA-3.0", "CC BY-SA 4.0":"CC-BY-SA-4.0", "CC0":"CC0-1.0"}
 
+def reported_camera_location(ext):
+    """Commons Location-template coordinates, not an independent verification."""
+    try:
+        lat = float(ext["GPSLatitude"]["value"])
+        lon = float(ext["GPSLongitude"]["value"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return {"latitude":lat,"longitude":lon,"source":"commons_extmetadata_location_template","verified":False}
+
 def candidates(client, landmark, max_pages):
     params = {"action":"query","format":"json","formatversion":2,
               "generator":"categorymembers","gcmtitle":CATEGORIES[landmark],
               "gcmnamespace":6,"gcmtype":"file","gcmlimit":25,
-              "prop":"imageinfo|coordinates","iiprop":"url|mime|extmetadata",
+              "prop":"imageinfo|coordinates","iiprop":"url|mime|size|extmetadata",
               "maxlag":5}
     seen = set()
     for _ in range(max_pages):
@@ -45,6 +57,9 @@ def candidates(client, landmark, max_pages):
                    "attribution":value("Artist"),"source_url":info.get("descriptionurl"),
                    "download_url":info.get("url"),
                    "latitude":None,"longitude":None,
+                   "reported_camera_location":reported_camera_location(ext),
+                   "source_width":info.get("width"),"source_height":info.get("height"),"source_bytes":info.get("size"),
+                   "reported_capture_date":value("DateTimeOriginal") or None,
                    "unverified_page_coordinates":page.get("coordinates",[]),
                    "public_place_reviewed":False,"rights_reviewed":False,"privacy_reviewed":False}
         continuation = data.get("continue")
