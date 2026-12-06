@@ -61,3 +61,13 @@ Coverage is a count of approved, already archived records and unique images, not
 ## Disk safety
 
 On Linux, collection acquires an exclusive archive lock and stages at most one worker batch. The default 512 MiB free-space reserve can be increased with `collect --min-free-mib 2048`. A preflight check includes additional temporary-image headroom. It is not a hard filesystem quota; other processes can still consume disk space. A reserve stop leaves unstarted records pending. The archive intentionally stores EXIF-stripped derivatives; do not retain unreviewed originals inside it.
+
+## Authorized local exports
+
+For previously reviewed, authorized local files from Mapillary, Panoramax, KartaView, OSV-5M, GeoReSeT, Wikimedia or your own collection, the generic adapter accepts normalized CSV or JSONL fields as described above. It verifies source-root containment and rejects missing review decisions. It does not interpret native provider schemas or retrieve entire datasets.
+
+```bash
+uv run python -m azmaps.local_import --provider own --source-root ./approved-photos --boundary boundary.geojson --input reviewed.csv --output data/manifest.jsonl
+uv run az-maps import --boundary boundary.geojson data/manifest.jsonl
+uv run az-maps collect --min-free-mib 2048
+```
