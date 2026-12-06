@@ -123,3 +123,13 @@ uv run az-maps verify-package ./delivery-01
 ```
 
 For a single public-landmark Commons candidate, `uv run python -m azmaps.review --help` describes the local review helper. Only use it after actually reviewing the exact local image, source rights, privacy and verified camera location; the helper does not verify those decisions itself. It binds the reviewed file to a SHA-256 hash and produces a manifest for the existing import/collect commands. No automatic approval is performed.
+
+## Panoramax STAC local-item adapter
+
+Panoramax exposes STAC metadata (https://docs.panoramax.fr/backend/dev/STAC_compatibility/); instance-specific license details must be verified (https://docs.panoramax.fr/backend/install/settings/). For one already authorized and individually reviewed public-place file, the local adapter reads a saved STAC Item and a matching review JSON object. The review object uses the normal manifest fields, including verified latitude/longitude, coordinate_evidence, reviewed_sha256, file (relative to source-root), source URL, attribution and review decisions. STAC geometry is retained separately as reported evidence, never silently approved. The local image hash is enforced during collection.
+
+```bash
+uv run python -m azmaps.stac_import --help
+```
+
+This adapter does not perform a geographic crawl or fetch remote STAC assets. Actual provider-native exports still need real-file acceptance tests.
