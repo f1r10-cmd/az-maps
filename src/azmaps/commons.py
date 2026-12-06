@@ -8,8 +8,8 @@ import httpx
 API = "https://commons.wikimedia.org/w/api.php"
 # Explicitly public landmarks, not residential streets, private addresses or people.
 CATEGORIES = {
-    "maiden-tower": "Category:Maiden Tower (Baku)",
-    "gobustan": "Category:Gobustan Rock Art Cultural Landscape",
+    "maiden-tower": "Category:Maiden Tower, Baku",
+    "gobustan": "Category:Gobustan Petroglyphs",
     "shirvanshahs": "Category:Palace of the Shirvanshahs",
 }
 LICENSE_MAP = {"CC BY 2.0":"CC-BY-2.0", "CC BY 3.0":"CC-BY-3.0", "CC BY 4.0":"CC-BY-4.0", "CC BY-SA 2.0":"CC-BY-SA-2.0", "CC BY-SA 3.0":"CC-BY-SA-3.0", "CC BY-SA 4.0":"CC-BY-SA-4.0", "CC0":"CC0-1.0"}
