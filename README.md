@@ -167,3 +167,7 @@ uv run az-maps --root data/one-shot run --manifest reviewed.jsonl --boundary bou
 ```
 
 The one-shot command requires real files at both input paths; they are not shipped with the repo and are not generated from unreviewed candidates. If you have not prepared them, run the self-contained offline demo instead. For an already downloaded single public-landmark photograph, use the review helper described above after actual review and supply a verified boundary. Never create a dummy country boundary or mark a candidate reviewed just to satisfy the command.
+
+## Prepare actual pilot inputs
+
+`uv run python -m azmaps.prepare_pilot --boundary-only` fetches the current geoBoundaries gbOpen Azerbaijan ADM0 file and saves its source metadata. Geometry and representative city containment checks are sanity checks, not certification of legal boundaries. Review the source scope before use. To prepare the manifest for an already downloaded public landmark photo, run `uv run python -m azmaps.prepare_pilot` after inspecting the exact local file and source. The helper uses data/live-pilot/candidate.json and data/live-pilot/source-image by default and requires actual review and coordinate evidence. It will not auto-approve the candidate or download more images.
