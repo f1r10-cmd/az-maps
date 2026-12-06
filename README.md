@@ -175,3 +175,20 @@ The one-shot command requires real files at both input paths; they are not shipp
 ## Finite public-monument inventory
 
 `uv run python -m azmaps.commons all --max-pages 10 --output data/monuments.jsonl` inventories direct files in seven explicit Commons public-monument categories in Baku, Gobustan, Ganja, Sheki and Nakhchivan. Duplicate page IDs are written once; the summary identifies categories where pagination was capped. This is a metadata-only candidate inventory, not a countrywide street or residential crawl; nested categories and other sources are not included. It does not approve or download candidates. For authorized and reviewed provider exports, use the existing one-shot run command; it is noninteractive.
+
+## Single batch for multiple authorized exports
+
+For previously reviewed local provider exports, supply a JSON configuration array such as:
+
+```json
+[
+  {"provider":"wikimedia","source_root":"data/live-pilot","input":"reviewed.jsonl"},
+  {"provider":"mapillary","source_root":"approved-mapillary","input":"mapillary-reviewed.jsonl","format":"normalized"}
+]
+```
+
+All paths are relative to the configuration. Normalized inputs are CSV or JSONL with the existing reviewed manifest fields, including the exact source SHA-256. For native Mapillary and Panoramax JSONL use format mapillary or panoramax with each line containing an item object and matching review object. The batch rejects conflicting duplicate IDs and any incomplete review, normalizes the authorized files, and then executes the one-shot pipeline without per-image prompts. It requires actual source exports; it does not discover or download a country's street imagery.
+
+```bash
+uv run python -m azmaps.batch --config sources.json --boundary boundary.geojson --root data/batch --output delivery-batch
+```

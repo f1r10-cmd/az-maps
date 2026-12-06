@@ -40,3 +40,5 @@ User live pilot: one Wikimedia JPEG (ID 94734420) downloaded and decoded, 16376 
 ## Actual local pilot acceptance
 
 The operator reported successful boundary download (geoBoundaries AZE ADM0, CC BY 4.0), import and collection of one 59.41 MP Wikimedia JPEG, SQLite consistency, image audit and verified portable delivery (1 image, 13,141,783 derivative bytes). The reported coordinate evidence was Commons metadata only, not independent camera-position verification. This demonstrates local archive processing, not nationwide coverage or bulk source rights. The public monument inventory adds explicit categories; live results for the added categories remain untested.
+
+The operator reported the expanded Commons inventory completed all seven direct categories, with 693 unique candidate records. CI for a2ab171 passed all three Python versions. Candidate metadata alone does not establish image rights or verified coordinates. The multi-export batch combines already reviewed local files; its synthetic acceptance covers cross-provider deduplication and rejected unreviewed input.

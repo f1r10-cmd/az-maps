@@ -1,0 +1,97 @@
+"""Combine authorized, reviewed provider exports and run a finite archive job."""
+import argparse
+import csv
+import json
+import os
+import tempfile
+from pathlib import Path
+from .archive import boundary
+from .local_import import prepare, PROVIDERS
+from .mapillary_import import normalize as mapillary
+from .stac_import import normalize as panoramax
+from .run_once import run, digest
+
+def records(path):
+    with path.open(encoding="utf-8-sig",newline="") as f:
+        if path.suffix.lower()==".csv":
+            yield from csv.DictReader(f)
+        else:
+            for line in f:
+                if line.strip():
+                    yield json.loads(line)
+
+def combine(config, target, boundary_path):
+    config=Path(config).resolve()
+    target=Path(target).resolve()
+    geom=boundary(boundary_path)
+    spec=json.loads(config.read_text(encoding="utf-8"))
+    if not isinstance(spec,list) or not spec:
+        raise ValueError("Expected nonempty list of approved exports")
+    target.parent.mkdir(parents=True,exist_ok=True)
+    seen={}
+    counts={}
+    with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=target.parent,delete=False) as out:
+        temp=Path(out.name)
+        try:
+            for entry in spec:
+                provider=entry["provider"]
+                mode=entry.get("format","normalized")
+                if provider not in PROVIDERS:
+                    raise ValueError("Unsupported provider")
+                source=(config.parent/entry["source_root"]).resolve(strict=True)
+                if not source.is_dir():
+                    raise ValueError("Source root must be a directory")
+                data=(config.parent/entry["input"]).resolve(strict=True)
+                if mode not in {"normalized","mapillary","panoramax"} or (mode!="normalized" and provider!=mode):
+                    raise ValueError("Invalid provider format")
+                for n,row in enumerate(records(data),1):
+                    try:
+                        if mode=="normalized":
+                            record=prepare(row,provider,source,geom)
+                        else:
+                            adapter=mapillary if mode=="mapillary" else panoramax
+                            record=adapter(row["item"],row["review"],source,geom)
+                        if not record.get("reviewed_sha256"):
+                            raise ValueError("Reviewed source hash required")
+                        key=(record["provider"],record["id"])
+                        encoded=json.dumps(record,sort_keys=True,ensure_ascii=False)
+                        if key in seen:
+                            if seen[key]!=encoded:
+                                raise ValueError("Conflicting duplicate provider ID")
+                            continue
+                        seen[key]=encoded
+                        out.write(encoded+"\n")
+                        counts[provider]=counts.get(provider,0)+1
+                    except (ValueError,TypeError,KeyError,OSError) as exc:
+                        raise ValueError(f"{provider} record {n}: {exc}") from exc
+            if not seen:
+                raise ValueError("No reviewed records")
+            out.flush()
+            if target.exists():
+                if digest(target)!=digest(temp):
+                    raise ValueError("Combined manifest differs from previous run; use a new archive")
+            else:
+                os.link(temp,target)
+        finally:
+            temp.unlink(missing_ok=True)
+    return {"records":len(seen),"providers":counts}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config",required=True)
+    p.add_argument("--boundary",required=True)
+    p.add_argument("--root",required=True)
+    p.add_argument("--output",required=True)
+    p.add_argument("--min-free-mib",type=int,default=512)
+    a=p.parse_args()
+    root=Path(a.root).resolve()
+    manifest=root/"combined-reviewed.jsonl"
+    try:
+        result=combine(a.config,manifest,a.boundary)
+        print(json.dumps(result))
+        return run(root,manifest,a.boundary,a.output,min_free_mib=a.min_free_mib)
+    except (ValueError,KeyError,TypeError,OSError) as exc:
+        p.exit(2,f"ERROR: {exc}\n")
+
+if __name__=="__main__":
+    raise SystemExit(main())
