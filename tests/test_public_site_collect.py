@@ -18,3 +18,10 @@ def test_live_workflow_mock(tmp_path,monkeypatch):
         r=m.run(c,box(48,39,50,41),"fixture","test@example.org",tmp_path,pause=0)
         assert r["images_saved"]==1
     assert (tmp_path/"images/123.jpg").is_file()
+
+
+def test_catalog_denied():
+    import pytest
+    with httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(403))) as client:
+        with pytest.raises(ValueError,match="Wikidata catalog HTTP 403"):
+            m.public_sites(client,box(48,39,50,41))

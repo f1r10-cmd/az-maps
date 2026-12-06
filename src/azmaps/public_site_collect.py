@@ -26,7 +26,8 @@ FIELDS="id,geometry,captured_at,camera_type,compass_angle,creator,thumb_2048_url
 
 def public_sites(client,geom):
     r=client.get(WDQS,params={"query":QUERY,"format":"json"},headers={"Accept":"application/sparql-results+json"})
-    r.raise_for_status()
+    if r.status_code!=200:
+        raise ValueError("Wikidata catalog HTTP "+str(r.status_code)+"; check contact configuration and provider access")
     rows=r.json()["results"]["bindings"]
     if len(rows)>5000:
         raise ValueError("Public catalog limit reached; cannot claim completeness")
@@ -112,6 +113,8 @@ def run(client,geom,token,contact,root,*,pause=0.5):
     for folder in ("images","metadata","sites"):
         (root/folder).mkdir(parents=True,exist_ok=True)
     sites=public_sites(client,geom)
+    if not sites:
+        raise ValueError("Public-site catalog returned no sites inside boundary")
     failed=0
     complete=0
     stopped=False
@@ -134,8 +137,9 @@ def run(client,geom,token,contact,root,*,pause=0.5):
         except DownloadBackoff:
             stopped=True
             break
-        except (ValueError,TypeError,KeyError,OSError,httpx.HTTPError):
+        except (ValueError,TypeError,KeyError,OSError,httpx.HTTPError) as exc:
             failed+=1
+            print(f"{site}: {type(exc).__name__}: "+(str(exc) if isinstance(exc,ValueError) else "request or file operation failed"),file=__import__("sys").stderr)
         time.sleep(pause)
     return {"sites_catalogued":len(sites),"sites_completed":complete,"sites_failed":failed,"stopped":stopped,
             "images_saved":sum(1 for _ in (root/"metadata").glob("*.json")),
@@ -159,8 +163,11 @@ def main():
     import fcntl
     with (root/".lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        with httpx.Client(timeout=60,follow_redirects=False) as client:
-            result=run(client,boundary(a.boundary),token,contact,root)
+        try:
+            with httpx.Client(timeout=60,follow_redirects=False,headers={"User-Agent":"AZMaps/0.2 ("+contact+")"}) as client:
+                result=run(client,boundary(a.boundary),token,contact,root)
+        except (ValueError,httpx.HTTPError) as exc:
+            p.exit(2,"ERROR: "+(str(exc) if isinstance(exc,ValueError) else "Provider network request failed")+"\n")
         (root/"summary.json").write_text(json.dumps(result,indent=2))
         print(json.dumps(result))
     return int(not result["all_catalog_sites_processed"])
