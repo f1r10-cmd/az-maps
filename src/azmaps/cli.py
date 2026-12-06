@@ -3,6 +3,9 @@ import concurrent.futures
 import json
 import os
 import tempfile
+import shutil
+import fcntl
+from contextlib import contextmanager
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -48,6 +51,20 @@ def stage(row, folder, contact):
     download(r["download_url"], contact, p)
     return p, True
 
+@contextmanager
+def collector_lock(root):
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".collector.lock").open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("Another collector is running")
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
 def execute(a):
     store = Archive(a.root)
     try:
@@ -74,26 +91,35 @@ def execute(a):
             print(json.dumps({"accepted": count, "rejected": rejected}))
             return int(rejected > 0)
         elif a.command == "collect":
-            rows = store.pending(a.limit)
             errors = done = 0
-            # One process owns the SQLite writer; network concurrency is capped.
-            with tempfile.TemporaryDirectory(dir=store.root) as d, concurrent.futures.ThreadPoolExecutor(max_workers=a.workers) as pool:
-                tasks = {pool.submit(stage, dict(row, slot=i), Path(d), os.getenv("AZ_MAPS_CONTACT")): row for i, row in enumerate(rows)}
-                for task in concurrent.futures.as_completed(tasks):
-                    row = tasks[task]
-                    try:
-                        p, temp = task.result()
-                        try:
-                            store.ingest(row, p)
-                            done += 1
-                        finally:
-                            if temp:
-                                p.unlink(missing_ok=True)
-                    except Exception as e:
-                        store.fail(row, type(e).__name__)
-                        errors += 1
-            print(json.dumps({"completed": done, "failed": errors}))
-            return int(errors > 0)
+            reserve = a.min_free_mib * 1024 * 1024
+            stopped = False
+            with collector_lock(store.root):
+                rows = store.pending(a.limit)
+                with tempfile.TemporaryDirectory(dir=store.root) as d, concurrent.futures.ThreadPoolExecutor(max_workers=a.workers) as pool:
+                    # Bound staged files to one small batch, not the entire queue.
+                    for offset in range(0, len(rows), a.workers):
+                        if shutil.disk_usage(store.root).free < reserve + a.workers * MAX_BYTES + 2 * MAX_BYTES:
+                            stopped = True
+                            break
+                        batch = rows[offset:offset+a.workers]
+                        tasks = {pool.submit(stage, dict(row, slot=i), Path(d), os.getenv("AZ_MAPS_CONTACT")): row for i, row in enumerate(batch)}
+                        for task in concurrent.futures.as_completed(tasks):
+                            row = tasks[task]
+                            try:
+                                p, temp = task.result()
+                                try:
+                                    store.ingest(row, p, reserve_bytes=reserve)
+                                    done += 1
+                                finally:
+                                    if temp:
+                                        p.unlink(missing_ok=True)
+                            except Exception as e:
+                                store.fail(row, type(e).__name__)
+                                errors += 1
+                                (Path(d) / (str(batch.index(row)) + ".download")).unlink(missing_ok=True)
+            print(json.dumps({"completed": done, "failed": errors, "disk_reserve_stop": stopped}))
+            return int(errors > 0 or stopped)
         elif a.command == "stats":
             print(json.dumps(store.stats(), indent=2))
         elif a.command == "audit":
@@ -142,6 +168,7 @@ def main():
     q = sub.add_parser("collect")
     q.add_argument("--limit", type=int, default=100)
     q.add_argument("--workers", type=int, choices=[1,2], default=1)
+    q.add_argument("--min-free-mib", type=int, default=512)
     sub.add_parser("stats")
     sub.add_parser("audit")
     q = sub.add_parser("export")
@@ -150,6 +177,8 @@ def main():
     a = p.parse_args()
     if getattr(a, "limit", 1) not in range(1, 10001):
         p.error("--limit must be 1..10000")
+    if getattr(a, "min_free_mib", 0) < 0:
+        p.error("--min-free-mib must be nonnegative")
     return execute(a)
 
 if __name__ == "__main__":

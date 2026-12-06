@@ -57,3 +57,7 @@ uv run python -m azmaps.coverage --regions regions.geojson --output data/coverag
 ```
 
 Coverage is a count of approved, already archived records and unique images, not proof of total provider coverage. The polygon files are not included. Candidate metadata coordinates must be independently verified before import.
+
+## Disk safety
+
+On Linux, collection acquires an exclusive archive lock and stages at most one worker batch. The default 512 MiB free-space reserve can be increased with `collect --min-free-mib 2048`. A preflight check includes additional temporary-image headroom. It is not a hard filesystem quota; other processes can still consume disk space. A reserve stop leaves unstarted records pending. The archive intentionally stores EXIF-stripped derivatives; do not retain unreviewed originals inside it.

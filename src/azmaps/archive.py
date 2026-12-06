@@ -3,8 +3,8 @@ import hashlib
 import json
 import math
 import os
-import re
 import sqlite3
+import shutil
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -81,7 +81,7 @@ class Archive:
         with self.db:
             self.db.execute("UPDATE items SET status='error',attempts=attempts+1,error=? WHERE provider=? AND id=?",
                             (str(error)[:200], row["provider"], row["id"]))
-    def ingest(self, row, source):
+    def ingest(self, row, source, reserve_bytes=0):
         # Reviewed input only. Decode/re-encode to strip EXIF and other embedded metadata.
         source = Path(source)
         if source.stat().st_size > MAX_BYTES:
@@ -98,7 +98,10 @@ class Archive:
                 name = Path(tmp.name)
             try:
                 pixels.save(name, "JPEG", quality=92)
-                digest = hashlib.file_digest(name.open("rb"), "sha256").hexdigest()
+                with name.open("rb") as f:
+                    digest = hashlib.file_digest(f, "sha256").hexdigest()
+                if shutil.disk_usage(self.root).free < reserve_bytes:
+                    raise OSError("Disk reserve reached")
                 rel = Path("images") / digest[:2] / (digest + ".jpg")
                 dest = self.root / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
