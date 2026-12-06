@@ -1,3 +1,47 @@
-# AZ Maps
+# AZ Maps — data engineering
 
-Offline-first data engineering for openly licensed public-place imagery of Azerbaijan. No AI model. The project excludes targeting private residences or individuals.
+A local archive for licensed, privacy-reviewed public-place imagery from Azerbaijan. No AI or geolocation inference. The archive is not intended for targeting private residences or individuals. Collect only material that is authorized for local storage and reuse; public availability alone does not grant bulk extraction rights.
+
+## Status
+
+Initial archive implementation, not a complete country dataset. SQLite WAL, reviewed manifest import, bounded parallel Wikimedia download, local file import, exact duplicate detection after normalization, EXIF removal, restartable item queue, JSONL and optional Parquet export, integrity audit. No live API credentials are required for fixture tests. No automatic visual privacy redaction: review must precede import. Do not mark material reviewed without actual verification.
+
+## Install and test
+
+```bash
+git clone -b feature/data-pipeline https://github.com/f1r10-cmd/az-maps.git
+cd az-maps
+uv sync --extra dev
+uv run pytest -q
+uv run az-maps --help
+```
+
+For Parquet: `uv sync --extra dev --extra parquet`.
+
+## Data workflow
+
+Supply a trusted Azerbaijan polygon in WGS84 GeoJSON (verify its scope and license), then create a JSONL manifest for approved public-place photographs. Each line contains provider, id, latitude, longitude, category, license, attribution, source_url, reviewed_by, public_place_reviewed, privacy_reviewed, rights_reviewed, and exactly one of file (relative to the manifest) or download_url (direct upload.wikimedia.org HTTPS URL only). Metadata fields describe the camera location when known; otherwise do not label subject coordinates as camera coordinates. Keep the coordinate source and uncertainty in additional metadata fields. Examples of allowed categories: public_landmark, public_park, public_square, public_road, public_building, landscape. No private-address or person targeting.
+
+```bash
+uv run az-maps init --boundary boundary.geojson
+uv run az-maps import --boundary boundary.geojson reviewed.jsonl
+export AZ_MAPS_CONTACT='your-contact-email'
+uv run az-maps collect --limit 100 --workers 1
+uv run az-maps stats
+uv run az-maps audit
+uv run az-maps export --output data/export.jsonl
+```
+
+The same collect command resumes pending and failed items. Only one collector process per archive. Retry deferred HTTP requests later; no token rotation or access bypass. Original source files remain unchanged; archive contains normalized JPEG derivatives with source attribution, transformation notice and exact content hashes. Retain all applicable share-alike notices on redistribution. Re-encoding changes the bytes; this is not a forensic original archive. No network required to audit or export a local archive.
+
+## Source decisions
+
+- Wikimedia: only individually reviewed openly licensed files, direct download. Respect API etiquette and attribution.
+- Panoramax: import authorized local exports; verify instance-specific license and terms. STAC docs https://docs.panoramax.fr/backend/api/api/
+- Mapillary: do not activate mass downloading until current API and bulk reuse conditions are verified. License details https://help.mapillary.com/hc/en-us/articles/115001770409-CC-BY-SA-license-for-open-data
+- KartaView, OSV-5M, GeoReSeT: import authorized local exports after dataset and per-image provenance validation. Dedicated adapters and independent coverage validation remain open.
+- No Google Street View scraping, private address catalog, or API restriction bypass.
+
+## Acceptance gaps
+
+Live provider retrieval, independent country boundary validation, metadata catalog inventory, automated privacy review, original-format retention, and dataset-scale performance testing are not complete. Countrywide image counts are unknown. This is a data pipeline foundation, not a production acceptance claim. Do not start a countrywide collection until source rights, privacy process and resource limits are verified.

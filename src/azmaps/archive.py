@@ -1,0 +1,134 @@
+"""Transactional catalog and content-addressed, reviewed imagery archive."""
+import hashlib
+import json
+import math
+import os
+import re
+import sqlite3
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
+from PIL import Image, ImageOps
+from shapely.geometry import shape, Point
+from shapely.ops import unary_union
+
+LICENSES = {"CC0-1.0", "CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0", "CC-BY-SA-2.0", "CC-BY-SA-3.0", "CC-BY-SA-4.0", "PDM-1.0"}
+CATEGORIES = {"public_landmark", "public_park", "public_square", "public_road", "public_building", "landscape"}
+MAX_BYTES = 64 * 1024 * 1024
+MAX_PIXELS = 40_000_000
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+
+def boundary(path):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    g = unary_union([shape(f["geometry"]) for f in data["features"]]) if data["type"] == "FeatureCollection" else shape(data.get("geometry", data))
+    if g.is_empty or not g.is_valid or g.geom_type not in {"Polygon", "MultiPolygon"}:
+        raise ValueError("Invalid country boundary")
+    return g
+
+def validate(record, geom):
+    r = dict(record)
+    for k in ("provider", "id", "license", "source_url", "attribution", "category", "reviewed_by"):
+        if not isinstance(r.get(k), str) or not r[k].strip():
+            raise ValueError("Missing " + k)
+    if r["license"] not in LICENSES:
+        raise ValueError("Unsupported or unverified license")
+    if r["category"] not in CATEGORIES or r.get("public_place_reviewed") is not True:
+        raise ValueError("Public-place review required")
+    if r.get("privacy_reviewed") is not True or r.get("rights_reviewed") is not True:
+        raise ValueError("Privacy and reuse permission review required")
+    if not urlsplit(r["source_url"]).scheme == "https":
+        raise ValueError("HTTPS provenance required")
+    for k in ("latitude", "longitude"):
+        if isinstance(r.get(k), bool):
+            raise ValueError("Invalid coordinates")
+        r[k] = float(r[k])
+        if not math.isfinite(r[k]):
+            raise ValueError("Invalid coordinates")
+    if not geom.covers(Point(r["longitude"], r["latitude"])):
+        raise ValueError("Outside supplied boundary")
+    if bool(r.get("file")) == bool(r.get("download_url")):
+        raise ValueError("Specify exactly one local file or approved download URL")
+    return r
+
+class Archive:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(self.root / "catalog.sqlite3", timeout=30)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS items(
+            provider TEXT NOT NULL, id TEXT NOT NULL, metadata TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+            sha256 TEXT, path TEXT, error TEXT,
+            PRIMARY KEY(provider,id));
+        CREATE TABLE IF NOT EXISTS objects(
+            sha256 TEXT PRIMARY KEY, path TEXT NOT NULL, bytes INTEGER NOT NULL,
+            width INTEGER NOT NULL, height INTEGER NOT NULL);
+        """)
+        self.db.commit()
+    def close(self):
+        self.db.close()
+    def enqueue(self, r):
+        with self.db:
+            self.db.execute("INSERT INTO items(provider,id,metadata) VALUES(?,?,?) ON CONFLICT(provider,id) DO NOTHING",
+                            (r["provider"], r["id"], json.dumps(r, ensure_ascii=False)))
+    def pending(self, limit):
+        return list(self.db.execute("SELECT * FROM items WHERE status IN ('pending','error') ORDER BY attempts, provider,id LIMIT ?", (limit,)))
+    def fail(self, row, error):
+        with self.db:
+            self.db.execute("UPDATE items SET status='error',attempts=attempts+1,error=? WHERE provider=? AND id=?",
+                            (str(error)[:200], row["provider"], row["id"]))
+    def ingest(self, row, source):
+        # Reviewed input only. Decode/re-encode to strip EXIF and other embedded metadata.
+        source = Path(source)
+        if source.stat().st_size > MAX_BYTES:
+            raise ValueError("Image too large")
+        with Image.open(source) as im:
+            if im.format not in {"JPEG", "PNG", "WEBP"} or getattr(im, "n_frames", 1) != 1:
+                raise ValueError("Unsupported image format")
+            if im.width * im.height > MAX_PIXELS:
+                raise ValueError("Too many pixels")
+            im.load()
+            pixels = ImageOps.exif_transpose(im).convert("RGB")
+            width, height = pixels.size
+            with tempfile.NamedTemporaryFile(dir=self.root, suffix=".jpg", delete=False) as tmp:
+                name = Path(tmp.name)
+            try:
+                pixels.save(name, "JPEG", quality=92)
+                digest = hashlib.file_digest(name.open("rb"), "sha256").hexdigest()
+                rel = Path("images") / digest[:2] / (digest + ".jpg")
+                dest = self.root / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(name, dest)
+                with self.db:
+                    self.db.execute("INSERT OR IGNORE INTO objects VALUES(?,?,?,?,?)", (digest, str(rel), dest.stat().st_size, width, height))
+                    self.db.execute("UPDATE items SET status='done',attempts=attempts+1,sha256=?,path=?,error=NULL WHERE provider=? AND id=?",
+                                    (digest, str(rel), row["provider"], row["id"]))
+            finally:
+                name.unlink(missing_ok=True)
+    def stats(self):
+        return {"items": {r["status"]: r["n"] for r in self.db.execute("SELECT status,count(*) n FROM items GROUP BY status")},
+                "providers": [dict(r) for r in self.db.execute("SELECT provider,status,count(*) n FROM items GROUP BY provider,status")],
+                "objects": self.db.execute("SELECT count(*) FROM objects").fetchone()[0],
+                "bytes": self.db.execute("SELECT coalesce(sum(bytes),0) FROM objects").fetchone()[0]}
+    def records(self):
+        for row in self.db.execute("SELECT i.*,o.width,o.height,o.bytes FROM items i JOIN objects o USING(sha256) WHERE i.status='done' ORDER BY i.provider,i.id"):
+            r = json.loads(row["metadata"])
+            for key in ("file", "download_url"):
+                r.pop(key, None)
+            r.update(sha256=row["sha256"], local_path=row["path"], width=row["width"], height=row["height"], bytes=row["bytes"], transformation="JPEG re-encode; EXIF removed")
+            yield r
+    def audit(self):
+        bad = []
+        for r in self.db.execute("SELECT * FROM objects"):
+            p = self.root / r["path"]
+            if not p.is_file():
+                bad.append(r["sha256"])
+                continue
+            with p.open("rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != r["sha256"]:
+                    bad.append(r["sha256"])
+        return bad

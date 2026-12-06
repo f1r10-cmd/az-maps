@@ -1,0 +1,156 @@
+import argparse
+import concurrent.futures
+import json
+import os
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+import httpx
+from .archive import Archive, boundary, validate, MAX_BYTES
+
+# Only direct Wikimedia media delivery is enabled for remote reviewed manifests.
+# Other providers: use an authorized local export, no scraping or access bypass.
+def download(url, contact, dest):
+    p = urlsplit(url)
+    if p.scheme != "https" or p.hostname != "upload.wikimedia.org" or p.username or p.password or p.port not in (None, 443):
+        raise ValueError("Remote download host not enabled")
+    if not contact or "@" not in contact:
+        raise ValueError("Provide contact email via AZ_MAPS_CONTACT for Wikimedia")
+    with httpx.Client(timeout=40, follow_redirects=False, headers={"User-Agent": "AZMaps/0.2 (" + contact + ")"}) as c:
+        for attempt in range(3):
+            with c.stream("GET", url) as r:
+                if r.status_code in {429, 500, 502, 503, 504} and attempt < 2:
+                    wait = r.headers.get("Retry-After", "")
+                else:
+                    r.raise_for_status()
+                    if not r.headers.get("Content-Type","").startswith("image/"):
+                        raise ValueError("Not an image response")
+                    size = 0
+                    with dest.open("wb") as f:
+                        for chunk in r.iter_bytes():
+                            size += len(chunk)
+                            if size > MAX_BYTES:
+                                raise ValueError("Download too large")
+                            f.write(chunk)
+                    return
+            delay = int(wait) if wait.isdigit() else 2 ** (attempt + 1)
+            if delay > 60:
+                raise ValueError("Server requested long backoff; resume later")
+            time.sleep(delay)
+    raise ValueError("Download retries exhausted")
+
+def stage(row, folder, contact):
+    r = json.loads(row["metadata"])
+    if r.get("file"):
+        return Path(r["file"]), False
+    p = folder / (str(row["slot"]) + ".download")
+    download(r["download_url"], contact, p)
+    return p, True
+
+def execute(a):
+    store = Archive(a.root)
+    try:
+        if a.command == "init":
+            boundary(a.boundary)
+            print("Initialized")
+        elif a.command == "import":
+            geom = boundary(a.boundary)
+            count = rejected = 0
+            manifest = Path(a.manifest).resolve()
+            with manifest.open(encoding="utf-8") as f:
+                for n, line in enumerate(f, 1):
+                    if not line.strip():
+                        continue
+                    try:
+                        r = validate(json.loads(line), geom)
+                        if r.get("file"):
+                            r["file"] = str((manifest.parent / r["file"]).resolve())
+                        store.enqueue(r)
+                        count += 1
+                    except (ValueError, KeyError, TypeError) as e:
+                        rejected += 1
+                        print(f"line {n}: rejected ({type(e).__name__})")
+            print(json.dumps({"accepted": count, "rejected": rejected}))
+            return int(rejected > 0)
+        elif a.command == "collect":
+            rows = store.pending(a.limit)
+            errors = done = 0
+            # One process owns the SQLite writer; network concurrency is capped.
+            with tempfile.TemporaryDirectory(dir=store.root) as d, concurrent.futures.ThreadPoolExecutor(max_workers=a.workers) as pool:
+                tasks = {pool.submit(stage, dict(row, slot=i), Path(d), os.getenv("AZ_MAPS_CONTACT")): row for i, row in enumerate(rows)}
+                for task in concurrent.futures.as_completed(tasks):
+                    row = tasks[task]
+                    try:
+                        p, temp = task.result()
+                        try:
+                            store.ingest(row, p)
+                            done += 1
+                        finally:
+                            if temp:
+                                p.unlink(missing_ok=True)
+                    except Exception as e:
+                        store.fail(row, type(e).__name__)
+                        errors += 1
+            print(json.dumps({"completed": done, "failed": errors}))
+            return int(errors > 0)
+        elif a.command == "stats":
+            print(json.dumps(store.stats(), indent=2))
+        elif a.command == "audit":
+            bad = store.audit()
+            print(json.dumps({"corrupt_or_missing": bad}))
+            return int(bool(bad))
+        elif a.command == "export":
+            path = Path(a.output)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
+            try:
+                if a.format == "jsonl":
+                    with tmp.open("w", encoding="utf-8") as f:
+                        for r in store.records():
+                            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+                else:
+                    import pyarrow as pa
+                    import pyarrow.parquet as pq
+                    # Stable interchange schema: typed coordinates and serialized full provenance.
+                    schema = pa.schema([("provider", pa.string()), ("id", pa.string()), ("latitude", pa.float64()), ("longitude", pa.float64()), ("sha256", pa.string()), ("local_path", pa.string()), ("metadata_json", pa.string())])
+                    with pq.ParquetWriter(tmp, schema) as w:
+                        batch = []
+                        for r in store.records():
+                            batch.append({k: r[k] for k in ("provider","id","latitude","longitude","sha256","local_path")} | {"metadata_json": json.dumps(r, ensure_ascii=False)})
+                            if len(batch) == 1000:
+                                w.write_table(pa.Table.from_pylist(batch, schema=schema))
+                                batch.clear()
+                        if batch:
+                            w.write_table(pa.Table.from_pylist(batch, schema=schema))
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
+        return 0
+    finally:
+        store.close()
+
+def main():
+    p = argparse.ArgumentParser(prog="az-maps")
+    p.add_argument("--root", default="data")
+    sub = p.add_subparsers(dest="command", required=True)
+    for command in ("init", "import"):
+        q = sub.add_parser(command)
+        q.add_argument("--boundary", required=True)
+        if command == "import":
+            q.add_argument("manifest")
+    q = sub.add_parser("collect")
+    q.add_argument("--limit", type=int, default=100)
+    q.add_argument("--workers", type=int, choices=[1,2], default=1)
+    sub.add_parser("stats")
+    sub.add_parser("audit")
+    q = sub.add_parser("export")
+    q.add_argument("--format", choices=["jsonl","parquet"], default="jsonl")
+    q.add_argument("--output", required=True)
+    a = p.parse_args()
+    if getattr(a, "limit", 1) not in range(1, 10001):
+        p.error("--limit must be 1..10000")
+    return execute(a)
+
+if __name__ == "__main__":
+    raise SystemExit(main())
