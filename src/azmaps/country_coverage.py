@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import mapbox_vector_tile
 from shapely.geometry import box, shape
-from shapely.ops import transform
+from shapely import transform
 from .archive import boundary
 
 ZOOM=9
@@ -46,12 +46,14 @@ def sequence_count(payload,geom,x,y):
     if extent<=0:
         raise ValueError("Invalid tile extent")
     def project(a,b,z=None):
-        return lonlat(x+a/extent,y+b/extent)
+        import numpy as np
+        n=2**ZOOM
+        return (x+a/extent)/n*360-180, np.degrees(np.arctan(np.sinh(np.pi*(1-2*(y+b/extent)/n))))
     count=0
     for feature in layer["features"]:
         g=shape(feature["geometry"])
         if not g.is_empty and g.geom_type in {"LineString","MultiLineString"}:
-            if transform(project,g).intersects(geom):
+            if transform(g,project,interleaved=False).intersects(geom):
                 count+=1
     return count
 

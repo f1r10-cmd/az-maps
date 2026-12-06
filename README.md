@@ -232,3 +232,11 @@ For a previously reviewed CC-BY-SA-4.0 Mapillary 2048-pixel rendition, a remote 
 ## Azerbaijan-wide Mapillary coverage survey
 
 `uv run --env-file .env python -m azmaps.country_coverage --boundary boundary.geojson --output data/mapillary-coverage.json` checks the official sequence tiles at fixed zoom 9 across all polygon components, including exclaves where present. It records coarse tile statistics only, clips sequence lines against the supplied boundary, stops on authentication/rate-limit failures and never stores the raw tiles or image IDs. Sequence fragments are not unique photos or a measure of percentage of roads photographed. No media are downloaded. See https://mapillary.github.io/mapillary-python-sdk/docs/mapillary.config.api/mapillary.config.api.vector_tiles/ . Live token validation is pending. Review current Mapillary terms for any subsequent bulk data acquisition.
+
+## Live Mapillary public cultural-site acquisition
+
+After confirming your intended usage and download volume under https://www.mapillary.com/terms, run:
+
+    uv run --env-file .env python -m azmaps.public_site_collect --boundary boundary.geojson --root data/mapillary-public-sites --confirm-terms
+
+This queries Azerbaijan's directly classified public cultural-site catalog, searches up to 20 images within 30 m of each site, downloads provider-published 2048px JPEGs with attribution and checksums, and resumes using completed-site checkpoints. Media and metadata are separate from the reviewed archive; no automatic review claims or private-address targeting. No image quality scoring. Search cap, catalog omissions, and provider errors mean this is not exhaustive street coverage. Live API search/download is not yet verified; tests use mocked responses. See https://help.mapillary.com/hc/en-us/articles/115001770409-CC-BY-SA-license-for-open-data and https://help.mapillary.com/hc/en-us/articles/115001770349-Privacy .
