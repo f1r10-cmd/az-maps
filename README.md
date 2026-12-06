@@ -192,3 +192,13 @@ All paths are relative to the configuration. Normalized inputs are CSV or JSONL 
 ```bash
 uv run python -m azmaps.batch --config sources.json --boundary boundary.geojson --root data/batch --output delivery-batch
 ```
+
+## Provider export integration
+
+KartaView's documented photo metadata uses id, lat and lng (https://kartaview.org/doc/photos and https://kartaview.org/doc/sequences). The batch accepts format kartaview for local JSONL item/review pairs; the reviewed local bytes and coordinates remain mandatory. No network requests are made by this adapter.
+
+Panoramax documents a weekly STAC GeoParquet export at https://docs.panoramax.fr/federated-catalog/data_export/. For an existing authorized copy, the following command reports country-level aggregate row counts and license labels, without exporting image IDs or coordinates. It does not download media or establish actual unique coverage. Install the parquet extra first.
+
+```bash
+uv run python -m azmaps.panoramax_counts --input panoramax.parquet --boundary boundary.geojson
+```

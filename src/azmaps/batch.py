@@ -9,6 +9,7 @@ from .archive import boundary
 from .local_import import prepare, PROVIDERS
 from .mapillary_import import normalize as mapillary
 from .stac_import import normalize as panoramax
+from .kartaview_import import normalize as kartaview
 from .run_once import run, digest
 
 def records(path):
@@ -42,14 +43,14 @@ def combine(config, target, boundary_path):
                 if not source.is_dir():
                     raise ValueError("Source root must be a directory")
                 data=(config.parent/entry["input"]).resolve(strict=True)
-                if mode not in {"normalized","mapillary","panoramax"} or (mode!="normalized" and provider!=mode):
+                if mode not in {"normalized","mapillary","panoramax","kartaview"} or (mode!="normalized" and provider!=mode):
                     raise ValueError("Invalid provider format")
                 for n,row in enumerate(records(data),1):
                     try:
                         if mode=="normalized":
                             record=prepare(row,provider,source,geom)
                         else:
-                            adapter=mapillary if mode=="mapillary" else panoramax
+                            adapter={"mapillary":mapillary,"panoramax":panoramax,"kartaview":kartaview}[mode]
                             record=adapter(row["item"],row["review"],source,geom)
                         if not record.get("reviewed_sha256"):
                             raise ValueError("Reviewed source hash required")
