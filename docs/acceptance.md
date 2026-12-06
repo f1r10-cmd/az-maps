@@ -34,3 +34,5 @@ The 10,000 synthetic catalog-record test and all preceding tests passed Python 3
 ## Recovery acceptance
 
 At 7eb2fcf the mocked remote cooldown, restart and checksum acceptance tests passed all three Python CI jobs. The expanded offline demo adds persistent generated source fixtures, deliberate corruption, database reopen, repair and portable package checks. Live acquisition and provider coverage are not established by these tests. No nationwide unrestricted address imagery collector is included.
+
+User live pilot: one Wikimedia JPEG (ID 94734420) downloaded and decoded, 16376 x 3628, 15965679 bytes, 10.07 seconds. This verifies live transport and local decode only. The source exceeded the old 40 MP archive ceiling; it is within the new 64 MP ceiling. Individual review, actual archive ingestion, audit and memory measurement remain outstanding.

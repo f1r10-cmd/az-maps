@@ -153,3 +153,7 @@ If a reviewed remote download requests a long Retry-After interval or exhausts i
 ## Full offline recovery acceptance
 
 The synthetic demo retains its generated source file in fixtures/ rather than a temporary directory, so repair remains possible after the run. It deliberately corrupts one synthetic stored object, confirms detection, requeues all linked records, reopens the database, restores from the reviewed source hash, verifies SQLite integrity and produces a verified portable delivery. The default is two records; --count 100 runs a larger synthetic test. CI runs this command on each supported Python version. These synthetic records share one tiny source image and must not be interpreted as live acquisition benchmarks.
+
+## High-resolution public-place imagery
+
+The reviewed-image decoder accepts at most 64 million pixels and 64 MiB of source bytes. The limit is checked before full decoding; decoding/normalization remains serial while download staging is bounded. Full resolution is retained in the normalized derivative, not original JPEG bytes. The pilot's 59.41 MP image fits this pixel budget, but full archive ingestion and peak-memory measurement of that image have not yet been performed. Do not disable decompression-bomb protection.

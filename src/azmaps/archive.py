@@ -15,7 +15,7 @@ from shapely.ops import unary_union
 LICENSES = {"CC0-1.0", "CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0", "CC-BY-SA-2.0", "CC-BY-SA-3.0", "CC-BY-SA-4.0", "PDM-1.0"}
 CATEGORIES = {"public_landmark", "public_park", "public_square", "public_road", "public_building", "landscape"}
 MAX_BYTES = 64 * 1024 * 1024
-MAX_PIXELS = 40_000_000
+MAX_PIXELS = 64_000_000
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 def boundary(path):
@@ -134,6 +134,7 @@ class Archive:
                 pixels.save(name, "JPEG", quality=92)
                 metadata = json.loads(row["metadata"])
                 metadata["source_sha256"] = source_digest
+                metadata["source_width"], metadata["source_height"] = im.size
                 metadata["source_format"] = im.format
                 metadata["source_file_bytes"] = len(raw)
                 with name.open("rb") as f:
